@@ -28,6 +28,7 @@ import { activeProblemOf } from "../../core/native-messages.ts";
 import type { LhMessage } from "../../core/native-messages.ts";
 import { concludeResult, invalidInputResult, problemResult } from "../tool-execute.ts";
 import { healEncodedArguments, healToolRecord } from "./heal.ts";
+import { askUserQuestionTool } from "../tools.ts";
 
 
 /** The record-reading context the gates need (the plan-tools idiom). */
@@ -208,6 +209,7 @@ export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = cre
 	return healToolRecord({
 		problem: problemTool(gate, ctx.graphNodes),
 		conclude: concludeTool(gate),
+		ask_user_question: askUserQuestionTool,
 		read: readTool,
 		ls: lsTool,
 		find: findTool,

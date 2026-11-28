@@ -336,12 +336,14 @@ function openExternalLink(target) {
 function showSplash() {
 	const { color, symbolColor } = chromeColors(appearance);
 	const splash = new BrowserWindow({
-		width: 360, height: 180, frame: false, resizable: false, center: true,
+		width: 360, height: 180, frame: false, resizable: false, center: true, show: false,
 		title: PRODUCT_NAME, backgroundColor: color,
 		webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false },
 	});
 	const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:${color};color:${symbolColor};font:15px 'Segoe UI',system-ui,sans-serif;-webkit-app-region:drag"><b style="font-size:20px">${PRODUCT_NAME}</b><span style="opacity:.6">Starting…</span></body>`;
 	void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+	// Shown once painted: an empty box flashed for a moment otherwise.
+	splash.once("ready-to-show", () => splash.show());
 	return splash;
 }
 
