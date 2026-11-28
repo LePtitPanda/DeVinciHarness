@@ -263,10 +263,11 @@ function activate(ctx) {
   ctx.registerTools({ agents: AGENTS, create: () => (readState().school === false ? [] : tools()) });
 
   // ── frontend operations ──
-  ctx.handle('status', async () => {
+  ctx.handle('status', async (input) => {
     const st = readState();
     let leo = false;
-    try { leo = (await desktop('leo-status')).connected; } catch { /* offline or not desktop */ }
+    // The startup call skips this: it is a live request to leolearning.fr and would hold up the setup wizard.
+    if (input?.leo !== false) try { leo = (await desktop('leo-status')).connected; } catch { /* offline or not desktop */ }
     return { connected: !!(await getToken()), leo, icsUrl: !!st.icsUrl, hasSchedule: fs.existsSync(icsFile), autoLibrary: st.autoLibrary !== false, group: st.group || '', campus: st.campus || 'Paris', year: st.year || 2, language: st.language || 'en', aiLanguage: st.aiLanguage || 'auto', setupDone: !!st.setupDone, setupStep: st.setupStep || 0, school: st.school !== false };
   });
   ctx.handle('leo-login', async () => desktop('leo-login'));

@@ -255,7 +255,7 @@ export function activate(ctx) {
   ctx.registerAction({ id: 'open-timetable', name: lang === 'fr' ? 'Emploi du temps' : 'Timetable', icon: CAL_ICON, run: () => ctx.app.openView('timetable') });
 
   // First launch: land on the setup instead of an empty app.
-  ctx.call('status').then((s) => {
+  ctx.call('status', { leo: false }).then((s) => {
     // Reload only once the new language is stored, so this can never loop.
     if (s.language !== lang) { try { localStorage.setItem(LANG_KEY, s.language); location.reload(); } catch { /* storage blocked: stay as is */ } }
     if (s.school) {

@@ -245,6 +245,8 @@ function startServer(port) {
 					LH_AUTH_FILE: AUTH_FILE(),
 					LH_DESKTOP_SERVER: "1",
 					LH_DESKTOP_API_SECRET: desktopAPISecret,
+					// Node keeps compiled code between launches: later starts skip recompiling ~1,500 modules.
+					NODE_COMPILE_CACHE: path.join(app.getPath("userData"), "compile-cache"),
 				},
 				stdio: ["ignore", "pipe", "pipe", "ipc"],
 			},
@@ -331,6 +333,18 @@ function openExternalLink(target) {
  *  - will-navigate pinned to the app origin; window.open always denied —
  *    external links go to the real browser via shell.openExternal, for
  *    http, https and mailto only (openExternalLink). */
+function showSplash() {
+	const { color, symbolColor } = chromeColors(appearance);
+	const splash = new BrowserWindow({
+		width: 360, height: 180, frame: false, resizable: false, center: true,
+		title: PRODUCT_NAME, backgroundColor: color,
+		webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false },
+	});
+	const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:${color};color:${symbolColor};font:15px 'Segoe UI',system-ui,sans-serif;-webkit-app-region:drag"><b style="font-size:20px">${PRODUCT_NAME}</b><span style="opacity:.6">Starting…</span></body>`;
+	void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+	return splash;
+}
+
 function createWindow(url) {
 	const win = new BrowserWindow({
 		width: 1440,
@@ -699,6 +713,9 @@ async function main() {
 		packagedDataDir: DATA_DIR(), repoRoot: path.join(__dirname, ".."),
 	}));
 	nativeTheme.themeSource = themeSourceFor(appearance.mode);
+	// Server boot can take many seconds on a cold start; show something at once.
+	// Closed only after the main window shows, or window-all-closed would quit.
+	const splash = process.env.LH_DEV_URL ? null : showSplash();
 
 	// Dev mode: point at a running `next dev` server (LH_DEV_URL) — no
 	// spawn, no packaging, full HMR. The rest of this shell still applies
@@ -828,7 +845,7 @@ async function main() {
 	app.on("activate", () => {
 		if (BrowserWindow.getAllWindows().length === 0) reopenWindow();
 	});
-	createWindow(url);
+	createWindow(url).once("ready-to-show", () => { if (splash && !splash.isDestroyed()) splash.destroy(); });
 	log(`window open: ${url}`);
 	// Startup + 24h checks stay main-owned and read the current preference.
 	// No renderer subscription is required; late loads retrieve the snapshot.
