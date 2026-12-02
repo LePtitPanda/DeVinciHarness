@@ -336,12 +336,14 @@ function openExternalLink(target) {
 function showSplash() {
 	const { color, symbolColor } = chromeColors(appearance);
 	const splash = new BrowserWindow({
-		width: 180, height: 180, frame: false, resizable: false, center: true, show: false,
+		width: 150, height: 150, frame: false, resizable: false, center: true, show: false,
 		title: PRODUCT_NAME, backgroundColor: color,
 		webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false },
 	});
-	// The V from build/icon-flat.svg, in the theme's ink.
-	const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:${color};-webkit-app-region:drag"><svg viewBox="65 62 170 180" width="88" height="88" fill="${symbolColor}"><path d="M235,85.7l-34.4,67c0,0-32.8-51.1-16.2-80.5c14.1-21.9,34.7-11.8,37.6-9.4C230.1,67.6,235,76.3,235,85.7z"/><path d="M159.9,178.9L103,68.6H65l89.4,173.1l0,0C166.7,232.8,172.1,202.5,159.9,178.9z"/></svg></body>`;
+	// The app's braille spinner (components/braille-spinner.tsx frames, globals.css timing), as vector so it stays sharp.
+	const frames = [[[1,1],[1,3],[3,1]],[[1,1],[3,1],[3,3]],[[1,1],[3,1],[3,3],[3,5]],[[3,1],[3,3],[3,5]],[[1,5],[3,1],[3,3],[3,5]],[[1,5],[3,3],[3,5]],[[1,3],[1,5],[3,5]],[[1,1],[1,3],[1,5],[3,5]],[[1,1],[1,3],[1,5]],[[1,1],[1,3],[1,5],[3,1]]];
+	const glyph = frames.map((dots, k) => `<g style="animation-delay:${k * 80}ms">${dots.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="0.8"/>`).join("")}</g>`).join("");
+	const html = `<!doctype html><meta charset="utf-8"><style>@keyframes f{0%,10%{opacity:1}10.001%,100%{opacity:0}}g{opacity:0;animation:f 800ms linear infinite}</style><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:${color};-webkit-app-region:drag"><svg viewBox="0 0 4 6" width="28" height="42" fill="${symbolColor}">${glyph}</svg></body>`;
 	void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
 	// Shown once painted: an empty box flashed for a moment otherwise.
 	splash.once("ready-to-show", () => splash.show());
