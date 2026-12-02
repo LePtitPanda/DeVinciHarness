@@ -581,7 +581,8 @@ describe("the merger (mergeFindings)", () => {
 		// provenance. No ledger partition to play, no LLM naming pass — the
 		// label IS the session's name (chat title / file path).
 		const tri = ["Alpha.", "Beta.", "Gamma cluster."] as const;
-		graphStore.upsertSource({ id: "src_clusterfixture", filePath: "/vault/cluster notes.md", importedAt: "2026-09-13T00:00:00.000Z" });
+		// Its own folder: files sharing /vault with other fixtures would form one subject cluster.
+		graphStore.upsertSource({ id: "src_clusterfixture", filePath: "/cluster fixture/cluster notes.md", importedAt: "2026-09-13T00:00:00.000Z" });
 		const merge = mergeFindings(
 			"src_clusterfixture",
 			{

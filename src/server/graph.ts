@@ -1,10 +1,12 @@
 import * as fs from "node:fs";
-import { LEDGER_FILES, POSITIONS_FILE } from "../../config.ts";
+import * as path from "node:path";
+import { LEDGER_FILES, PATHS, POSITIONS_FILE } from "../../config.ts";
 import type { GraphSnapshot } from "../core/contracts.ts";
 import type { GraphCostSummary } from "../core/cost-summary.ts";
 import { graphCostSummary } from "../core/cost-summary.ts";
 import { graphSnapshot } from "../core/graph.ts";
-import { birthSessionPartition } from "../core/session-clusters.ts";
+import { birthSessionPartition, subjectGroups } from "../core/session-clusters.ts";
+import { settleGraphLayout } from "../core/layout-settle.ts";
 import {
 	deleteNodeTraces,
 	type NodeDeletionStats,
@@ -22,7 +24,34 @@ import { callCost } from "./pricing.ts";
 export function graphView(): GraphSnapshot {
 	const organization = stores.sourceOrganizationStore.read();
 	const names = Object.fromEntries(Object.entries(organization.placements).flatMap(([id, p]) => p.name === undefined ? [] : [[id, p.name]]));
-	return graphSnapshot(stores, names);
+	relayoutIfGroupsChanged();
+	const courses = courseTitles();
+	const folders = Object.fromEntries(organization.folders.flatMap((f) => f.importPath === undefined ? [] : [[f.importPath, courses.get(f.name) ?? f.name]]));
+	return graphSnapshot(stores, names, folders);
+}
+
+/** The resting layout anchors every node where it was, so a new grouping
+ *  (a folder gaining its second file, or this rule's first run on an old
+ *  graph) would never show. Lay out from scratch once when the groups change. */
+function relayoutIfGroupsChanged(): void {
+	const file = path.join(path.dirname(POSITIONS_FILE), "subject-groups.json");
+	const signature = JSON.stringify([...subjectGroups(stores.graphStore.readSources())].sort());
+	let saved = null;
+	try { saved = fs.readFileSync(file, "utf8"); } catch { /* first run */ }
+	if (saved === signature) return;
+	settleGraphLayout({ readNodes: () => stores.graphStore.readNodes(), readChains: () => stores.graphStore.readChains(),
+		readSources: () => stores.graphStore.readSources(), readPositions: () => ({}), writePositions: (p) => stores.graphStore.writePositions(p) });
+	fs.writeFileSync(file, signature);
+}
+
+/** De Vinci folders are often named by course code ("MESIIN230226"); the
+ *  timetable the devinci plugin saved maps codes to titles ("[MESIIN230226]Algorithmique & POO"). */
+function courseTitles(): Map<string, string> {
+	let ics = "";
+	try { ics = fs.readFileSync(path.join(/* turbopackIgnore: true */ PATHS.data, "core-plugin-data", "devinci", "schedule.ics"), "utf8"); } catch { return new Map(); }
+	const titles = new Map<string, string>();
+	for (const m of ics.replace(/\r?\n[ \t]/g, "").matchAll(/^SUMMARY[^:]*:\[([A-Z]{6}\d{6})\]([^[\r\n]+)/gm)) titles.set(m[1]!, m[2]!.replace(/\\,/g, ",").trim());
+	return titles;
 }
 
 /** The graph view's cost surface (GET /api/graph/costs — the 2026-09 cost

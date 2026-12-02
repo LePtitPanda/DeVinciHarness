@@ -24,6 +24,7 @@ import {
 	birthSessionOf,
 	birthSessionPartition,
 	impClusterKey,
+	subjectGroups,
 } from "../src/core/session-clusters.ts";
 
 // ─── fixtures ────────────────────────────────────────────────────────────────
@@ -351,5 +352,22 @@ describe("graphSnapshot imp-node cluster assignment (physics arc, 2026-09-30)", 
 			),
 		);
 		assert.equal(snap.clusters.length, 0, "two propositions + a bundle is still not a hull");
+	});
+});
+
+describe("subject grouping (files cluster by import folder)", () => {
+	it("merges files from one folder, keeps root files and chats apart", () => {
+		const groups = subjectGroups([
+			{ id: "src_a", filePath: "De Vinci/MESIIN230226/Cours_1.pdf" },
+			{ id: "src_b", filePath: "De Vinci\\MESIIN230226\\TD1_2.pdf" },
+			{ id: "src_c", filePath: "loose.pdf" },
+		]);
+		const parts = birthSessionPartition([
+			node("n1", "A", [pt("src_a")]), node("n2", "B", [pt("src_b")]),
+			node("n3", "C", [pt("src_c")]), node("n4", "D", [pt("chat_x")]),
+		], groups);
+		assert.deepEqual(parts.map((p) => [p.id, p.members]), [
+			["dir:De Vinci/MESIIN230226", ["n1", "n2"]], ["chat_x", ["n4"]], ["src_c", ["n3"]],
+		]);
 	});
 });
