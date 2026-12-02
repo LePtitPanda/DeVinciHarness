@@ -121,3 +121,30 @@ test('Moodle contents hide video sections, video activities and their handouts',
   assert.deepEqual(out[0].modules.map((m) => m.name), ['Slides']);
   assert.deepEqual(out[0].modules[0].contents.map((c) => c.filename), ['a.pdf']);
 });
+
+test('csharp: output comparison ignores line endings and trailing blanks, reports the first difference', () => {
+  const { compare } = require('../src/csharp.cjs');
+  assert.equal(compare('26\n12.5', '26  \r\n12.5\r\n\r\n'), null);
+  assert.deepEqual(compare('26\n12.5', '338\r\n12.5'), { line: 1, expected: '26', got: '338' });
+  assert.deepEqual(compare('a\nb', 'a'), { line: 2, expected: 'b', got: null });
+});
+
+test('csharp: learner code replaces the marker line and compile errors map back to it', () => {
+  const { assemble, parseErrors } = require('../src/csharp.cjs');
+  const a = assemble('class Program\n{\n// @student\n    static void Main() {}\n}', 'static int F()\n{\n    int x = 3\n}');
+  assert.equal(a.start, 3);
+  assert.match(a.source, /static int F\(\)/);
+  assert.throws(() => assemble('class P {}', 'x'), /@student/);
+  const out = 'C:\p\Program.cs(5,14): error CS1002: ; expected [C:\p\Exercise.csproj]\nC:\p\Program.cs(5,14): error CS1002: ; expected [C:\p\Exercise.csproj]\nC:\p\Program.cs(8,1): error CS0103: nope [C:\p\Exercise.csproj]';
+  assert.deepEqual(parseErrors(out, a), [
+    { line: 3, column: 14, code: 'CS1002', message: '; expected', hidden: false },
+    { line: null, column: 1, code: 'CS0103', message: 'nope', hidden: true },
+  ]);
+});
+
+test('ics: computer-science courses are unsupported except Algorithmique & POO', () => {
+  const cal = (summary) => parseIcs(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', `SUMMARY:${summary}`, 'DTSTART:20261120T081500', 'DTEND:20261120T094500', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'))[0];
+  assert.equal(cal('[MESIIN230226]Algorithmique & POO [TP]X').coding, false);
+  assert.equal(cal('[MESIIN230426]Structures de données [TD]X').coding, true);
+  assert.equal(cal('[MESIMA110225]Algèbre [CM]X').coding, false);
+});

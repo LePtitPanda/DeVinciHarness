@@ -4,6 +4,7 @@ import { STRINGS } from './strings.js';
 import { startTranslator } from './translate.js';
 import FR_APP from './i18n/fr.json';
 import { runOnboarding } from './onboarding.js';
+import { csharpRenderer } from './csharp-ui.js';
 
 const ICON = '<svg viewBox="60 55 180 192" fill="currentColor"><path d="M235,85.7l-34.4,67c0,0-32.8-51.1-16.2-80.5c14.1-21.9,34.7-11.8,37.6-9.4C230.1,67.6,235,76.3,235,85.7z"/><path d="M159.9,178.9L103,68.6H65l89.4,173.1l0,0C166.7,232.8,172.1,202.5,159.9,178.9z"/></svg>';
 const CAL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>';
@@ -251,6 +252,7 @@ export function activate(ctx) {
     },
   });
 
+  ctx.registerProblemRenderer(csharpRenderer({ call: (name, input) => ctx.call(name, input), t, el }));
   ctx.registerAction({ id: 'open-home', name: 'De Vinci', icon: ICON, run: () => ctx.app.openView('home') });
   ctx.registerAction({ id: 'open-timetable', name: lang === 'fr' ? 'Emploi du temps' : 'Timetable', icon: CAL_ICON, run: () => ctx.app.openView('timetable') });
 

@@ -124,3 +124,34 @@ ul.dv-ob-steps { list-style: disc; }
 .dv-ob-go button { cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease; }
 .dv-ob-go button:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); }
 @media (prefers-reduced-motion: reduce) { .dv-ob-glyphs span { animation: none; opacity: 0.18; } .dv-ob-title span, .dv-ob-go { animation: none; opacity: 1; } }
+
+/* C# exercises (csharp-ui.js) */
+.dv-cs { display: flex; flex-direction: column; gap: 0.5rem; }
+.dv-cs-editor { overflow: hidden; border: 1px solid var(--border); border-radius: 0.5rem; background: var(--background); }
+.dv-cs-editor .cm-editor { background: transparent; color: var(--foreground); font-size: 0.875rem; }
+.dv-cs-editor .cm-editor.cm-focused { outline: none; }
+.dv-cs-editor:focus-within { outline: 1px solid var(--muted-foreground); }
+.dv-cs-editor .cm-scroller { min-height: 10em; max-height: min(28em, 45vh); overflow: auto; font-family: var(--font-mono, monospace); font-variant-ligatures: var(--lh-code-ligatures, none); line-height: 1.6; }
+.dv-cs-editor .cm-content { caret-color: var(--foreground); }
+.dv-cs-editor .cm-gutters { background: transparent; color: var(--muted-foreground); border: none; }
+.dv-cs-editor .cm-cursor { border-left-color: var(--foreground); }
+.dv-cs-editor .cm-selectionBackground, .dv-cs-editor .cm-editor.cm-focused .cm-selectionBackground { background: color-mix(in srgb, var(--foreground) 20%, transparent); }
+.dv-cs-editor .cm-tooltip { border: 1px solid var(--border); background: var(--popover, var(--background)); color: var(--popover-foreground, var(--foreground)); font-size: 0.75rem; }
+.dv-cs-bar { display: flex; align-items: center; gap: 0.75rem; font-size: 12px; }
+.dv-cs-lang { font-family: var(--font-mono, monospace); color: var(--muted-foreground); }
+.dv-cs-bar .dv-muted { flex: 1; }
+.dv-cs-run { padding: 0.3rem 0.8rem; border: 1px solid var(--border); border-radius: 0.4rem; background: var(--secondary, transparent); color: var(--foreground); font-size: 12px; cursor: pointer; }
+.dv-cs-run:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground) 10%, transparent); }
+.dv-cs-run:disabled { opacity: 0.6; cursor: default; }
+.dv-cs-results { font-size: 13px; }
+.dv-cs-results p { margin: 0.25rem 0; }
+.dv-cs-title { font-weight: 600; }
+.dv-cs-good { color: var(--success, #3fb950); }
+.dv-cs-bad { color: var(--destructive, #f85149); }
+.dv-cs-err { margin: 0.2rem 0; }
+.dv-cs-link { padding: 0; border: none; background: none; color: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.dv-cs-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0; }
+.dv-cs-chip { padding: 0.15rem 0.6rem; border: 1px solid currentColor; border-radius: 0.4rem; background: transparent; font-size: 12px; cursor: pointer; opacity: 0.75; }
+.dv-cs-chip.dv-cs-on { opacity: 1; background: color-mix(in srgb, currentColor 15%, transparent); }
+.dv-cs-label { margin-top: 0.4rem; color: var(--muted-foreground); font-size: 11px; }
+.dv-cs-pre { margin: 0.15rem 0 0; padding: 0.4rem 0.6rem; max-height: 14rem; overflow: auto; border: 1px solid var(--border); border-radius: 0.4rem; background: var(--muted, transparent); font-family: var(--font-mono, monospace); font-size: 12px; white-space: pre-wrap; }

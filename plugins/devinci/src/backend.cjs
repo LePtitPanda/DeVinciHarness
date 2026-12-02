@@ -7,6 +7,7 @@ const { createMoodle } = require('./moodle.cjs');
 const { otherGroup } = require('./groups.cjs');
 const { findMaterial, formatPicks } = require('./finder.cjs');
 const ics = require('./ics.cjs');
+const { registerCsharp } = require('./csharp.cjs');
 
 const ICAL_PREFIX = 'https://ical.devinci.me/';
 const ICS_TTL_MS = 6 * 3600e3;
@@ -28,6 +29,7 @@ Scope and methods, for any session about a school course or exam (these rules co
 - Use the course's own methods, theorems, definitions and notation, as they appear in its files and TDs. Do not switch to another method or theorem, even a standard one from the same chapter, unless the learner asks; if you mention one, say it is not the course's method.
 - Past exams: before using a problem from a previous year, check that its chapter is in this year's scope. Skip it otherwise, and say why in one line.
 - If the scope is still unclear after reading (vague or missing announcements, a broad request such as "help me revise linear algebra", several possible chapters), do not guess. Ask the learner once with ask_user_question, offering the chapters you found as options (for example "Which chapters are on your exam?"). Without that tool, ask in one short line and wait. Do not ask when the request or the announcements already settle the scope.
+C# courses (Algorithmique & POO): in practice, when the learner should write code, pose it with csharp_problem (their code is compiled and tested on this computer; check your exercise with csharp_check first). Design each exercise from the course's own TDs, TPs and past exams, and use only the C# the course has taught so far. Questions about concepts or reading code can stay normal problems.
 Course PDFs come as raw text, so formulas lose their layout (fractions, exponents, indices). When a part you need has math like that, call the pdf tool with the local path given by school_read_file / school_past_exams_read and a precise question; it reads the page images and returns proper LaTeX.
 Always write math in LaTeX: $...$ inline, $...$ for displays, everywhere (explanations, quiz questions, answer options, hints). Never write plain-text math such as f_n, x^2, ||f_n - f||, sqrt(x) or ->.
 When planning study time, consider upcoming exams and deadlines. These tools are read-only; never claim to have submitted or changed anything at school.`;
@@ -267,6 +269,7 @@ function activate(ctx) {
   };
   applyInstructions();
   ctx.registerTools({ agents: AGENTS, create: () => (readState().school === false ? [] : tools()) });
+  registerCsharp(ctx);
 
   // ── frontend operations ──
   ctx.handle('status', async (input) => {
