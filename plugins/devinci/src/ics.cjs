@@ -40,7 +40,9 @@ function parseIcs(text) {
     e.exam = /exam/i.test(e.type) || /\[Examen\]/i.test(e.summary || '');
     // ESILV computer-science courses carry an IN code (e.g. [MESIIN230226]). Only the C# course
     // (Algorithmique et programmation orientée objet) has code exercises so far; the others stay unsupported.
-    e.coding = /^\[[A-Z]{4}IN\d/.test(e.summary || '') && !/orient[ée]e objet|\bPOO\b/i.test(e.summary || '');
+    const it = /^\[[A-Z]{4}IN\d/.test(e.summary || '');
+    e.csharp = it && /orient[ée]e objet|\bPOO\b/i.test(e.summary || '');
+    e.coding = it && !e.csharp;
   }
   return events.sort((a, b) => a.start.localeCompare(b.start));
 }

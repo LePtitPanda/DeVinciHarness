@@ -231,7 +231,7 @@ function registerCsharp(ctx) {
     tool: {
       toolName: 'csharp_problem',
       description: [
-        'Pose a C# coding exercise. The learner writes code in an editor, can run the visible tests themselves as often as they like, then submits. You receive their code, their thinking and every test result (compile errors with their own line numbers, wrong output with the first differing line, crashes with the line, time limits). Review it like any submission, then conclude as usual.',
+        'Pose a C# coding exercise. The learner writes code in a large editor. Each time they press Run, you receive their code, any message they typed, and every test result, hidden ones included (compile errors with their own line numbers, wrong output with the first differing line, crashes with the line, time limits). They also see the visible results themselves. Reply briefly: what works, what is wrong and a hint toward fixing it, without writing the answer for them. Conclude as usual once everything passes and the rules in the statement are met.',
         'You design the exercise from the course: what the learner writes, how much is given, and how it is tested. Use what fits the material and the learner rather than one fixed format.',
         `Before posing, call csharp_check with the same program, tests and timeLimitMs plus your reference answer; this pose is refused until exactly that passed.`,
         'The statement must say what to write (names, signatures, output format) and any rule the tests cannot check (for example: recursion only, no LINQ). You check those rules yourself when reviewing. modelSolution: the reference answer in a ```csharp block, then a short explanation.',
@@ -265,6 +265,20 @@ function registerCsharp(ctx) {
     const payload = input?.payload;
     if (!payload || typeof payload.program !== 'string' || !Array.isArray(payload.tests) || typeof input.code !== 'string') throw new Error('Bad run request.');
     return cs.run({ program: payload.program, code: input.code, tests: payload.tests.filter((t) => !t.hidden), timeLimitMs: payload.timeLimitMs });
+  });
+
+  // Editor drafts by problem id, so code survives closing the app. Newest 50 kept.
+  const draftsFile = path.join(ctx.dataDirectory, 'csharp-drafts.json');
+  const readDrafts = () => { try { return JSON.parse(fs.readFileSync(draftsFile, 'utf8')); } catch { return {}; } };
+  ctx.handle('csharp-draft-get', async (input) => readDrafts()[String(input?.problemId)]?.code ?? null);
+  ctx.handle('csharp-draft-set', async (input) => {
+    if (typeof input?.problemId !== 'string' || typeof input.code !== 'string' || input.code.length > 200000) throw new Error('Bad draft.');
+    const drafts = readDrafts();
+    drafts[input.problemId] = { code: input.code, at: Date.now() };
+    const kept = Object.fromEntries(Object.entries(drafts).sort((a, b) => b[1].at - a[1].at).slice(0, 50));
+    fs.mkdirSync(ctx.dataDirectory, { recursive: true });
+    fs.writeFileSync(draftsFile, JSON.stringify(kept));
+    return true;
   });
 }
 

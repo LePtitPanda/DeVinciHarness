@@ -29,7 +29,7 @@ Scope and methods, for any session about a school course or exam (these rules co
 - Use the course's own methods, theorems, definitions and notation, as they appear in its files and TDs. Do not switch to another method or theorem, even a standard one from the same chapter, unless the learner asks; if you mention one, say it is not the course's method.
 - Past exams: before using a problem from a previous year, check that its chapter is in this year's scope. Skip it otherwise, and say why in one line.
 - If the scope is still unclear after reading (vague or missing announcements, a broad request such as "help me revise linear algebra", several possible chapters), do not guess. Ask the learner once with ask_user_question, offering the chapters you found as options (for example "Which chapters are on your exam?"). Without that tool, ask in one short line and wait. Do not ask when the request or the announcements already settle the scope.
-C# courses (Algorithmique & POO): in practice, when the learner should write code, pose it with csharp_problem (their code is compiled and tested on this computer; check your exercise with csharp_check first). Design each exercise from the course's own TDs, TPs and past exams, and use only the C# the course has taught so far. Questions about concepts or reading code can stay normal problems.
+C# courses (Algorithmique & POO): in practice, when the learner should write code, pose it with csharp_problem (their code is compiled and tested on this computer; check your exercise with csharp_check first). Design each exercise from the course's own TDs, TPs and past exams, and use only the C# the course has taught so far. Questions about concepts or reading code can stay normal problems. Its exams are C# code written on Schooding, so never ask the learner about written parts or other exam platforms for this course.
 Course PDFs come as raw text, so formulas lose their layout (fractions, exponents, indices). When a part you need has math like that, call the pdf tool with the local path given by school_read_file / school_past_exams_read and a precise question; it reads the page images and returns proper LaTeX.
 Always write math in LaTeX: $...$ inline, $...$ for displays, everywhere (explanations, quiz questions, answer options, hints). Never write plain-text math such as f_n, x^2, ||f_n - f||, sqrt(x) or ->.
 When planning study time, consider upcoming exams and deadlines. These tools are read-only; never claim to have submitted or changed anything at school.`;
@@ -317,7 +317,7 @@ function activate(ctx) {
     const start = /^\d{4}-\d{2}-\d{2}$/.test(input?.start ?? '') ? input.start : ics.localStamp().slice(0, 10);
     const end = ics.localStamp(new Date(Date.parse(`${start}T12:00:00`) + 7 * 86400e3)).slice(0, 10);
     return (await schedule()).filter((e) => e.type !== 'NR' && e.start >= `${start}T00:00` && e.start < `${end}T00:00`)
-      .map((e) => ({ start: e.start, end: e.end, title: e.title, type: e.type, exam: e.exam, coding: e.coding, place: e.location ? ics.place(e.location) : '', teacher: e.teacher || '' }));
+      .map((e) => ({ start: e.start, end: e.end, title: e.title, type: e.type, exam: e.exam, coding: e.coding, csharp: e.csharp, place: e.location ? ics.place(e.location) : '', teacher: e.teacher || '' }));
   });
   ctx.handle('login', async () => { token = (await desktop('login')).token; tokenLoaded = true; return { connected: !!token }; });
   ctx.handle('logout', async () => { await desktop('logout'); token = null; return { connected: false }; });
@@ -346,7 +346,7 @@ function activate(ctx) {
         hiddenDeadlines = list.filter((d) => otherGroup(d.name, group, campus));
       } catch (e) { deadlineError = e.message; }
     }
-    const pick = (e) => ({ start: e.start, end: e.end, title: e.title, type: e.type, coding: e.coding, place: e.location ? ics.place(e.location) : '' });
+    const pick = (e) => ({ start: e.start, end: e.end, title: e.title, type: e.type, coding: e.coding, csharp: e.csharp, place: e.location ? ics.place(e.location) : '' });
     return {
       exams: ics.between(all, now, later).filter((e) => e.exam).map(pick),
       classes: ics.between(all, now, `${ics.localStamp(new Date(Date.now() + 86400e3)).slice(0, 10)}T23:59`).filter((e) => !e.exam && e.type !== 'NR').map(pick),

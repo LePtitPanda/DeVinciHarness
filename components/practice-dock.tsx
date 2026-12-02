@@ -55,6 +55,8 @@ export interface PracticeDockProps {
 		onThinkingChange(value: string): void;
 		ready: boolean;
 		prepare: PrepareThinkingSubmission;
+		/** Wide workspace (layout "workspace"): the editor runs and submits itself; the field below is an optional chat. */
+		workspace?: boolean;
 	};
 	hasPendingInput?: boolean;
 	preparing?: boolean;
@@ -87,6 +89,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 		}
 	};
 	const custom = useRef(customInput); custom.current = customInput;
+	const ws = !!customInput?.workspace;
 	const thinking = customInput ? customInput.thinking : nativeThinking;
 	const setThinking = (value: string) => { if (custom.current) custom.current.onThinkingChange(value); else setNativeThinking(value); };
 	// Ref MIRRORS the field ("nothing gets lost", the question-dock
@@ -115,7 +118,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 
 	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, thinking]);
 	const submit = () => {
-		if (compactionRunning || preparing) return;
+		if (compactionRunning || preparing || (customInput?.workspace && !thinkingRef.current.trim())) return;
 		const prepare = customInput?.prepare ?? onPrepareSubmission;
 		if (prepare) {
 			if (customInput ? !customInput.ready : (!thinkingRef.current.trim() && !imagesRef.current.length && !hasPendingInput)) return;
@@ -158,14 +161,14 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 
 	/* ── the expanded form ── */
 	return (
-		<div ref={element => { rootRef.current = element; }} data-testid="practice-dock" data-problem={problemCallId}>
+		<div ref={element => { rootRef.current = element; }} data-testid="practice-dock" data-problem={problemCallId} data-workspace={customInput?.workspace || undefined}>
 			{!expanded && bar}
 			<div hidden={!expanded}>
 			{/* The agent's half: the 'Problem' eyebrow (mirroring the quiz
 			    cards' label row — owner round, 2026-10-05) + the statement,
 			    markdown + LaTeX rendered, capped by the measured column
 			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
-			<div data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
+			<div data-dock-scroll-area="" className={cn("overflow-y-auto px-4 pt-3 pb-2", customInput?.workspace ? "max-h-[22vh]" : "max-h-[var(--dock-max-h,40vh)]")}>
 				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>
 				<div className="lh-prose text-[15px]">
 					<ToolContentResponse>{input.statement}</ToolContentResponse>
@@ -183,7 +186,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				className="m-1.5 rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 			>
 				<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					YOUR THINKING
+					{ws ? "ASK THE AI" : "YOUR THINKING"}
 				</div>
 				{!customInput && images.length > 0 && (
 					<div data-testid="practice-images" className="flex flex-wrap gap-2 px-2.5 pt-2">
@@ -229,9 +232,9 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 							submit();
 						}
 					}}
-					placeholder="Work here, think out loud."
+					placeholder={ws ? "Optional: a question or a note, sent with your code." : "Work here, think out loud."}
 					className={cn(
-						"field-sizing-content lh-input max-h-64 min-h-16 w-full resize-none bg-transparent px-2.5 pb-2 outline-none placeholder:text-muted-foreground",
+						"field-sizing-content lh-input max-h-64 w-full", ws ? "min-h-9" : "min-h-16", "resize-none bg-transparent px-2.5 pb-2 outline-none placeholder:text-muted-foreground",
 					)}
 				/>
 				{/* The submit row (owner round 4, 2026-10-05): IDENTICAL to the
@@ -250,16 +253,16 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 								</button>
 							</>
 						)}
-						<span aria-hidden>{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}</span>
+						<span aria-hidden>{compactionRunning ? "compacting session…" : ws ? "↵ sends · ⇧↵ newline · ▶ Run in the editor sends your code to the AI" : "↵ submits · ⇧↵ newline"}</span>
 					</span>
 					<Button
 						type="button"
 						data-testid="practice-send"
-						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !images.length && !hasPendingInput)) || compactionRunning || preparing}
+						disabled={(customInput ? !customInput.ready || (ws && !thinking.trim()) : (!thinking.trim() && !images.length && !hasPendingInput)) || compactionRunning || preparing}
 						onClick={() => submit()}
 						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 					>
-						{customInput ? "Submit" : "Submit thinking"}
+						{ws ? "Send" : customInput ? "Submit" : "Submit thinking"}
 					</Button>
 				</div>
 			</div>

@@ -53,7 +53,9 @@ export function activate(ctx) {
     sessionStorage.setItem(`lh.openingPrompt.${id}`, JSON.stringify({ text: `${visible ? '' : HIDDEN}${request}\n\n(${context}${tail})`, attempted: false }));
     ctx.app.openSession(id);
   }
-  const practiseExam = (e) => startStudy({ title: `${e.title} · ${t('tPractice')}`, kind: 'practice', request: `Give me practice problems for my ${e.title} exam.`, context: `The exam is on ${e.start.slice(0, 10)} at ${e.start.slice(11)}; check the course announcements for what it covers. ` });
+  // Algo & POO exams are C# code on Schooding: nothing to ask about written parts or other platforms.
+  const CSHARP_CONTEXT = 'This course is examined by writing C# code on Schooding, so practise with C# exercises (csharp_problem) and do not ask the learner about written parts or other exam platforms. ';
+  const practiseExam = (e) => startStudy({ title: `${e.title} · ${t('tPractice')}`, kind: 'practice', request: `Give me practice problems for my ${e.title} exam.`, context: `The exam is on ${e.start.slice(0, 10)} at ${e.start.slice(11)}; ${e.csharp ? CSHARP_CONTEXT : 'check the course announcements for what it covers. '}` });
   const reviseExam = (e) => startStudy({ title: `${e.title} · ${t('tRevision')}`, request: `Help me revise for my ${e.title} exam.`, context: `The exam is on ${e.start.slice(0, 10)} at ${e.start.slice(11)}; check the course announcements for what it covers. ` });
 
   // ── shared form pieces (settings page and setup) ──
@@ -176,7 +178,7 @@ export function activate(ctx) {
           onChange: (v) => { draft = v; composer.update({ value: v }); },
           onSend: () => startStudy({ request: draft, visible: true }),
         }, { signal });
-        const examItem = (e) => el('li', {}, el('strong', {}, `${fmtDay(e.start)} ${e.start.slice(11)}`), ` ${e.title}`, el('span', { class: 'dv-muted' }, ` · ${when(e.start)}`), ...(e.coding ? [el('span', { class: 'dv-muted' }, ` · ${t('unsupported')}`)] : [button({ label: t('revise'), variant: 'ghost', onClick: () => reviseExam(e) }, signal), button({ label: t('practise'), variant: 'ghost', onClick: () => practiseExam(e) }, signal)]));
+        const examItem = (e) => el('li', {}, el('strong', {}, `${fmtDay(e.start)} ${e.start.slice(11)}`), ` ${e.title}`, el('span', { class: 'dv-muted' }, ` · ${when(e.start)}`), ...(e.coding ? [el('span', { class: 'dv-muted' }, ` · ${t('unsupported')}`)] : [...(e.csharp ? [] : [button({ label: t('revise'), variant: 'ghost', onClick: () => reviseExam(e) }, signal)]), button({ label: t('practise'), variant: 'ghost', onClick: () => practiseExam(e) }, signal)]));
         const soon = overview.exams.filter((e) => daysUntil(e.start) <= 30), later = overview.exams.filter((e) => daysUntil(e.start) > 30);
         const laterList = el('ul', { class: 'dv-list dv-later-list', hidden: true }, later.map(examItem));
         const laterToggle = later.length > 0 && el('button', { class: 'dv-link', 'aria-expanded': 'false', onclick: (ev) => { laterList.hidden = !laterList.hidden; ev.currentTarget.setAttribute('aria-expanded', String(!laterList.hidden)); ev.currentTarget.textContent = laterList.hidden ? t('laterExams', later.length) : t('hideLater'); } }, t('laterExams', later.length));
@@ -203,7 +205,11 @@ export function activate(ctx) {
   // ── timetable ──
   function eventMenu(anchor, e) {
     const c = e.title;
-    const items = e.coding ? [{ key: 'unsupported', label: t('unsupported'), disabled: true, onSelect: () => {} }] : e.exam ? [
+    // The C# course is practised by coding only: no revise/prepare/recap sessions.
+    const items = e.coding ? [{ key: 'unsupported', label: t('unsupported'), disabled: true, onSelect: () => {} }] : e.csharp ? [
+      ...(e.exam ? [{ key: 'practise', label: t('practise'), onSelect: () => practiseExam(e) }] : []),
+      { key: 'code', label: t('mCode'), onSelect: () => startStudy({ title: `${c} · ${t('tPractice')}`, kind: 'practice', request: `Give me C# exercises for ${c}.`, context: CSHARP_CONTEXT }) },
+    ] : e.exam ? [
       { key: 'revise', label: t('mReviseExam'), onSelect: () => reviseExam(e) },
       { key: 'past', label: t('mPastExams'), onSelect: () => startStudy({ title: `${c} · ${t('tPast')}`, kind: 'practice', request: `Give me practice problems from previous years' ${c} exams.`, context: 'Find them in LeoData and say which year each problem comes from. ' }) },
       { key: 'scope', label: t('mScope'), onSelect: () => startStudy({ title: `${c} · ${t('tScope')}`, request: `What does my ${c} exam on ${e.start.slice(0, 10)} cover?`, context: 'Read the course announcements and quote the ones you rely on. ' }) },

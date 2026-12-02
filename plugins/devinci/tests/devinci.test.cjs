@@ -145,6 +145,8 @@ test('csharp: learner code replaces the marker line and compile errors map back 
 test('ics: computer-science courses are unsupported except Algorithmique & POO', () => {
   const cal = (summary) => parseIcs(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', `SUMMARY:${summary}`, 'DTSTART:20261120T081500', 'DTEND:20261120T094500', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'))[0];
   assert.equal(cal('[MESIIN230226]Algorithmique & POO [TP]X').coding, false);
+  assert.equal(cal('[MESIIN230226]Algorithmique & POO [TP]X').csharp, true);
+  assert.equal(cal('[MESIIN230426]Structures de données [TD]X').csharp, false);
   assert.equal(cal('[MESIIN230426]Structures de données [TD]X').coding, true);
   assert.equal(cal('[MESIMA110225]Algèbre [CM]X').coding, false);
 });

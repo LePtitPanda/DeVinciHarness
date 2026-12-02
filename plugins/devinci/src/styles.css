@@ -155,3 +155,12 @@ ul.dv-ob-steps { list-style: disc; }
 .dv-cs-chip.dv-cs-on { opacity: 1; background: color-mix(in srgb, currentColor 15%, transparent); }
 .dv-cs-label { margin-top: 0.4rem; color: var(--muted-foreground); font-size: 11px; }
 .dv-cs-pre { margin: 0.15rem 0 0; padding: 0.4rem 0.6rem; max-height: 14rem; overflow: auto; border: 1px solid var(--border); border-radius: 0.4rem; background: var(--muted, transparent); font-family: var(--font-mono, monospace); font-size: 12px; white-space: pre-wrap; }
+/* Workspace layout (practice dock): a tall editor with the run results beside it. */
+.dv-cs-body { display: flex; gap: 0.75rem; align-items: stretch; }
+.dv-cs-body > .dv-cs-editor { flex: 3 1 0; min-width: 0; }
+.dv-cs-body > .dv-cs-results { flex: 2 1 0; min-width: 0; max-height: 50vh; overflow: auto; padding: 0.25rem 0.5rem; border: 1px solid var(--border); border-radius: 0.5rem; }
+.dv-cs-body .dv-cs-editor .cm-scroller { height: 50vh; min-height: 16em; max-height: none; }
+@media (max-width: 900px) {
+  .dv-cs-body { flex-direction: column; }
+  .dv-cs-body .dv-cs-editor .cm-scroller { height: 40vh; }
+}

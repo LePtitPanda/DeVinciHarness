@@ -174,6 +174,12 @@ process.on("uncaughtException", (err) => {
 		/* nothing left to write to */
 	}
 });
+process.on("unhandledRejection", (reason) => {
+	try { log(`unhandled rejection: ${reason?.stack ?? reason}`); } catch { /* nothing left to write to */ }
+});
+// A renderer or GPU crash otherwise leaves no trace in main.log (seen 2026-12: a silent restart).
+app.on("render-process-gone", (_event, _contents, details) => log(`renderer gone: ${details.reason} (exit ${details.exitCode})`));
+app.on("child-process-gone", (_event, details) => log(`${details.type} process gone: ${details.reason} (exit ${details.exitCode})`));
 
 /** A free TCP port (listen(0) → the kernel assigns one). The close→spawn
  *  race is theoretical; localhost ports are rarely contended, and a failed

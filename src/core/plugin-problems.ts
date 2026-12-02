@@ -55,6 +55,8 @@ export interface PluginProblemEditorProps<Q = JsonValue> extends PluginProblemMo
   readonly active: boolean;
   readonly submission: PluginProblemSubmissionState;
   onChange(submission: PluginProblemSubmissionState): void;
+  /** Sends the current submission with no thinking, like the host's Submit. Given only to layout "workspace" renderers. */
+  submit?(): void;
 }
 export interface PluginProblemEditorHandle {
   update(props: { submission: PluginProblemSubmissionState; active: boolean }): void;
@@ -66,6 +68,8 @@ export interface PluginProblemEditorHandle {
 export interface PluginProblemRenderer<Q = JsonValue, S = JsonValue> {
   id: string;
   supportedContractVersions: number[];
+  /** "workspace": a wide dock and a chat field instead of "Your thinking"; the editor owns its run button (props.submit). */
+  layout?: "workspace";
   mountSubmissionEditor(container: HTMLElement, context: PluginProblemEditorProps<Q>): PluginProblemEditorHandle | Promise<PluginProblemEditorHandle>;
   mountSubmitted?(container: HTMLElement, context: PluginProblemMountContext<Q> & {
     readonly submission: S;

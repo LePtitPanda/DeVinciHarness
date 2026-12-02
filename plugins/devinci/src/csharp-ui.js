@@ -91,22 +91,27 @@ export function csharpRenderer({ call, t, el }) {
   return {
     id: 'csharp',
     supportedContractVersions: [1],
+    layout: 'workspace',
     mountSubmissionEditor(container, context) {
-      let active = context.active, disposed = false, syncing = false;
-      const first = context.submission.status === 'empty' ? lf(context.input.payload.starter) : lf(context.submission.value);
+      let active = context.active, disposed = false, syncing = false, running = false, saveTimer = null, pending = null;
+      const starter = lf(context.input.payload.starter);
+      const first = context.submission.status === 'empty' ? starter : lf(context.submission.value);
       const publish = (code) => { if (!disposed && !syncing && active) context.onChange({ status: code.trim() ? 'ready' : 'unready', value: code }); };
-      const frame = el('div', { class: 'dv-cs' });
+      const flush = () => { clearTimeout(saveTimer); saveTimer = null; if (pending !== null) { void call('csharp-draft-set', { problemId: context.problemId, code: pending }).catch(() => {}); pending = null; } };
+      const save = (code) => { pending = code; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 300); };
+      const frame = el('div', { class: 'dv-cs dv-cs-ws' });
       const runBtn = el('button', { type: 'button', class: 'dv-cs-run' }, `▶ ${t('csRun')}`);
       const hint = el('span', { class: 'dv-muted' }, t('csRunHelp'));
-      const results = el('div', { class: 'dv-cs-results' });
+      const results = el('div', { class: 'dv-cs-results' }, el('p', { class: 'dv-muted' }, t('csResultsHere')));
       const editorBox = el('div', { class: 'dv-cs-editor' });
-      frame.append(el('div', { class: 'dv-cs-bar' }, el('span', { class: 'dv-cs-lang' }, 'C#'), hint, runBtn), editorBox, results);
+      frame.append(el('div', { class: 'dv-cs-bar' }, el('span', { class: 'dv-cs-lang' }, 'C#'), hint, runBtn), el('div', { class: 'dv-cs-body' }, editorBox, results));
       container.append(frame);
-      const editor = codeView(editorBox, first, active, publish);
+      const editor = codeView(editorBox, first, active, (code) => { publish(code); save(code); });
+      const idle = () => { runBtn.disabled = running || !active; runBtn.textContent = `▶ ${t('csRun')}`; };
+      // Run: the visible tests here at once, then the code goes to the AI, which runs every test and reviews it.
       runBtn.addEventListener('click', async () => {
         if (runBtn.disabled) return;
-        runBtn.disabled = true;
-        runBtn.textContent = t('csRunning');
+        running = true; runBtn.disabled = true; runBtn.textContent = t('csRunning');
         results.replaceChildren(el('p', { class: 'dv-muted' }, t('csCompiling')));
         try {
           const result = await call('csharp-run', { payload: context.input.payload, code: editor.view.state.doc.toString() });
@@ -116,16 +121,25 @@ export function csharpRenderer({ call, t, el }) {
         } catch (e) {
           if (!disposed) results.replaceChildren(el('p', { class: 'dv-cs-bad' }, e.message || String(e)));
         } finally {
-          if (!disposed) { runBtn.disabled = false; runBtn.textContent = `▶ ${t('csRun')}`; }
+          running = false;
+          if (!disposed) { idle(); if (active && context.submit) { context.submit(); results.append(el('p', { class: 'dv-muted' }, t('csSent'))); } }
         }
       });
+      idle();
       publish(first);
-      const dispose = () => { if (disposed) return; disposed = true; editor.view.destroy(); frame.remove(); };
+      if (context.submission.status === 'empty') {
+        void call('csharp-draft-get', { problemId: context.problemId }).then((code) => {
+          const view = editor.view;
+          if (disposed || typeof code !== 'string' || code === starter || view.state.doc.toString() !== starter) return;
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: code } });
+        }).catch(() => {});
+      }
+      const dispose = () => { if (disposed) return; flush(); disposed = true; editor.view.destroy(); frame.remove(); };
       context.signal.addEventListener('abort', dispose, { once: true });
       return {
         update(next) {
           if (disposed) return;
-          if (next.active !== active) { active = next.active; editor.setEditable(active); }
+          if (next.active !== active) { active = next.active; editor.setEditable(active); idle(); if (active) publish(editor.view.state.doc.toString()); }
           if (next.submission.status !== 'empty') {
             const code = lf(next.submission.value), view = editor.view;
             if (code !== view.state.doc.toString()) {
