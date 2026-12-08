@@ -9,6 +9,8 @@ import { SettingsRow, Toggle } from "./controls.tsx";
 export type UpdateState = {
 	status: "idle" | "checking" | "downloading" | "up-to-date" | "downloaded" | "error" | "disabled";
 	version: string | null;
+	/** What changed (the release notes as plain lines), once downloaded. */
+	notes?: string | null;
 	revision: number;
 };
 

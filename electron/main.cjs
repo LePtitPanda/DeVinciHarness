@@ -514,11 +514,19 @@ let autoUpdater = null; // electron-updater's, packaged builds only
 // The revision lets late subscribers reject an older in-flight IPC snapshot.
 let updateState = { status: "idle", version: null, revision: 0 };
 
-function reportUpdateStatus(status, version = null) {
+/** The GitHub release body (HTML) as a few plain lines for the update popup. */
+function releaseNotesText(notes) {
+	const html = Array.isArray(notes) ? notes.map((n) => n?.note ?? "").join("\n") : typeof notes === "string" ? notes : "";
+	const text = html.replace(/<li[^>]*>/gi, "\n• ").replace(/<\/(p|h\d|li|ul|ol)>|<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
+		.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+	return text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 12).join("\n").slice(0, 1200) || null;
+}
+
+function reportUpdateStatus(status, version = null, notes = null) {
 	try {
 		// A later check/error must not hide an update already staged for quit.
 		if (updateState.status === "downloaded" && status !== "downloaded") return;
-		updateState = { status, version: typeof version === "string" ? version : null, revision: updateState.revision + 1 };
+		updateState = { status, version: typeof version === "string" ? version : null, notes: typeof notes === "string" ? notes : null, revision: updateState.revision + 1 };
 		for (const win of BrowserWindow.getAllWindows()) {
 			try {
 				win.webContents.send("lh:update-status", updateState);
@@ -607,7 +615,7 @@ function setupAutoUpdater() {
 	autoUpdater.on("update-not-available", () => reportUpdateStatus("up-to-date"));
 	autoUpdater.on("update-downloaded", (info) => {
 		log(`update downloaded: ${info?.version} — banner shown`);
-		reportUpdateStatus("downloaded", info?.version);
+		reportUpdateStatus("downloaded", info?.version, releaseNotesText(info?.releaseNotes));
 	});
 	autoUpdater.on("error", (err) => {
 		log(`updater error: ${err?.message ?? err}`);
