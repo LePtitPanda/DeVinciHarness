@@ -46,7 +46,7 @@ export function activate(ctx) {
   async function startStudy({ title, request, context = '', visible = false, kind, tail = STUDY_TAIL }) {
     request = request.trim();
     if (!request) return;
-    const res = await fetch('/api/chats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: (title || request).slice(0, 80), ...(kind ? { kind } : {}) }) });
+    const res = await fetch('/api/chats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: (title || request).slice(0, 80), ...(title ? { named: true } : {}), ...(kind ? { kind } : {}) }) });
     if (!res.ok) throw new Error(`Could not create a session (HTTP ${res.status})`);
     const { id } = await res.json();
     // Same handover the native "new session" flow uses: the chat sends it on open.
