@@ -104,9 +104,9 @@ export function activate(ctx) {
     } }, { signal: parentSignal });
     return widget(handle, parentSignal);
   }
-  async function confirmGeneration(propositionIds, signal, showError) {
+  async function confirmGeneration(propositionIds, signal, showError, course) {
     try {
-      const preflight = await ctx.call('preflight', { propositionIds: [...propositionIds] });
+      const preflight = await ctx.call('preflight', { propositionIds: [...propositionIds], ...(course ? { course } : {}) });
       if (signal.aborted) return;
       const requestId = uuid();
       dialog('Generate flashcards', signal, ({ root, actions, signal: ds, run, close }) => {
@@ -114,6 +114,41 @@ export function activate(ctx) {
         button(actions, 'Start', run(async () => { if (await mutate('start-generation', { preflightId: preflight.id, requestId }, ds)) close(); }), ds, { variant: 'default' });
       });
     } catch (error) { if (!signal.aborted) showError(message(error)); }
+  }
+  // De Vinci: pick a course (its graph group), keep every notion or untick some, generate into a deck named after the course.
+  async function generateFromCourse(signal, showError) {
+    const courses = await ctx.call('courses');
+    if (signal.aborted) return;
+    if (!courses.length) { showError('No course in your graph yet. Import course files or study a course first.'); return; }
+    dialog('Generate from course', signal, ({ root, actions, signal: ds, run, close }) => {
+      const wrapper = el('label', 'fc-field'), select = el('select', 'fc-input');
+      for (const c of courses) select.append(new Option(`${c.label} (${c.propositions.length})`, c.id));
+      wrapper.append(el('span', 'fc-label', 'Course'), select);
+      const allLabel = el('label', 'fc-check'), all = el('input'); all.type = 'checkbox'; all.checked = true;
+      allLabel.append(all, document.createTextNode('Everything in this course'));
+      const list = el('div', 'fc-course-list'), count = el('p', 'fc-muted');
+      let boxes = [];
+      const sync = () => { const n = boxes.filter(b => b.input.checked).length; all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; count.textContent = `${n} of ${boxes.length} notions selected`; };
+      const render = () => {
+        const course = courses.find(c => c.id === select.value);
+        list.replaceChildren();
+        boxes = course.propositions.map(p => {
+          const label = el('label', 'fc-check'), input = el('input'); input.type = 'checkbox'; input.checked = true;
+          input.addEventListener('change', sync, { signal: ds });
+          label.append(input, document.createTextNode(p.cues ? `${p.name} · ${p.cues} card${p.cues === 1 ? '' : 's'}` : p.name));
+          list.append(label); return { id: p.id, input };
+        });
+        sync();
+      };
+      all.addEventListener('change', () => { for (const b of boxes) b.input.checked = all.checked; sync(); }, { signal: ds });
+      select.addEventListener('change', render, { signal: ds });
+      root.append(wrapper, allLabel, list, count); render();
+      button(actions, 'Generate', run(async () => {
+        const course = courses.find(c => c.id === select.value), ids = boxes.filter(b => b.input.checked).map(b => b.id);
+        if (!ids.length) throw new Error('Choose at least one notion.');
+        close(); await confirmGeneration(ids, signal, showError, { id: course.id, label: course.label });
+      }), ds, { variant: 'default' });
+    });
   }
   function confirmFileGeneration(preflight, notices, signal, onStarted) {
     const requestId = uuid();
@@ -249,6 +284,12 @@ export function activate(ctx) {
     } }, { signal }), signal);
     toolbar.append(pickerSlot);
     generationButton = button(toolbar, 'Generate', () => confirmGeneration(generationIds, signal, showError), signal, { disabled: true, variant: 'default' });
+    // Only with De Vinci set up and course groups in the graph.
+    void ctx.call('courses').then(list => {
+      if (signal.aborted || !list.length) return;
+      const slot = el('span'); toolbar.insertBefore(slot, fileInput);
+      button(slot, 'Generate from course…', () => generateFromCourse(signal, showError), signal);
+    }).catch(() => {});
     fileButton = button(toolbar, 'Generate from file…', () => fileInput.click(), signal, { disabled: !canConvertFiles, title: canConvertFiles ? undefined : 'Update LearnHarness to generate flashcards from files.' });
     toolbar.append(fileInput);
     const deckPanel = el('section', 'fc-deck-panel'), deckToolbar = el('div', 'fc-deck-toolbar');

@@ -118,6 +118,14 @@ function activate(ctx) {
     }
   }
   try { finishSourceCleanup(); } catch { /* expose pending cleanup in the view; retry on deletion or next activation */ }
+  // shortcut: reads the De Vinci plugin's saved settings directly (no cross-plugin API); a disabled-but-set-up plugin still counts.
+  function devinci() { try { const st = JSON.parse(require('node:fs').readFileSync(path.join(ctx.dataDirectory, '..', 'devinci', 'state.json'), 'utf8')); return st.school === false ? null : st; } catch { return null; } }
+  const LANGUAGES = { en: 'English', fr: 'French' };
+  // Cards follow the AI's answer language (De Vinci setting), not the interface.
+  function languageLine() {
+    const st = devinci(), code = st && (st.aiLanguage && st.aiLanguage !== 'auto' ? st.aiLanguage : st.language);
+    return LANGUAGES[code] ? `\n\nWrite every question and answer in ${LANGUAGES[code]}, whatever the language of the source.` : '';
+  }
   function graphNow() { const g = ctx.learning.graph(); if (!Array.isArray(g.propositions) || !Array.isArray(g.chains)) fail('Could not read the knowledge graph.'); return g; }
   const prop = (s, id) => Object.hasOwn(s.propositions, id) ? s.propositions[id] : fail('Proposition not found.');
   const deck = (s, id) => s.decks.find(d => d.id === id) ?? fail('Deck not found.');
@@ -178,8 +186,9 @@ function activate(ctx) {
           const seen = new Set((p?.cues ?? []).map(c => c.question.trim()));
           const additions = row.cards.filter(card => { const q = card.question.trim(); if (seen.has(q)) return false; seen.add(q); return true; });
           if (!p && additions.length) {
-            let destination = s.decks.find(d => d.sourceId === source.sourceId);
-            if (!destination) { destination = { id: randomUUID(), name: source.label, sourceId: source.sourceId, newLimit: 20, propositionIds: [] }; s.decks.push(destination); }
+            const key = b.course ? `course:${b.course.id}` : source.sourceId;
+            let destination = s.decks.find(d => d.sourceId === key);
+            if (!destination) { destination = { id: randomUUID(), name: b.course?.label ?? source.label, sourceId: key, newLimit: 20, propositionIds: [] }; s.decks.push(destination); }
             p = { id: row.propositionId, origin: 'graph', name: source.node.name, statement: source.node.statement, snapshot: source.node, cues: [], schedule: scheduler.createSchedule(), firstReviewedAt: null, learningCueId: null, version: 0 };
             s.propositions[p.id] = p; destination.propositionIds.push(p.id);
           }
@@ -363,7 +372,15 @@ function activate(ctx) {
       if (other >= 0 && other < positions.length) { const a = positions[index], b = positions[other]; [list[a], list[b]] = [list[b], list[a]]; }
     }); return view();
   });
-  register('preflight', async ({ propositionIds }) => {
+  register('courses', () => {
+    if (!devinci()) return [];
+    const g = graphNow(), nodes = new Map(g.propositions.map(p => [p.id, p])), s = store.get();
+    return (g.clusters ?? []).filter(c => c.label && /^(dir|topic):/.test(c.id)).map(c => ({
+      id: c.id, label: c.label,
+      propositions: c.members.filter(id => nodes.has(id)).map(id => ({ id, name: nodes.get(id).name, cues: (s.propositions[id]?.cues ?? []).filter(x => !x.deleted).length })),
+    })).filter(c => c.propositions.length).sort((a, b) => a.label.localeCompare(b.label));
+  });
+  register('preflight', async ({ propositionIds, course }) => {
     if (!Array.isArray(propositionIds) || propositionIds.some(id => typeof id !== 'string')) fail('Select proposition IDs.');
     if (activeBatch(store.get())) fail('A generation batch is already active.');
     const resolved = await resolveModel(store.get().settings);
@@ -372,21 +389,22 @@ function activate(ctx) {
       const tokens = estimate(input);
       const maxTokens = Math.min(8192, resolved.entry.maxTokens ?? 8192, (resolved.entry.contextWindow ?? Infinity) - tokens - 256);
       if (maxTokens < 1024) fail('The selected model cannot fit this context and an output allowance. Reduce the chunk budget or choose another model.');
-      return { input, prompt: promptFor(input), maxTokens, tokens };
+      return { input, prompt: promptFor(input) + languageLine(), maxTokens, tokens };
     });
     const id = randomUUID();
-    preflights.set(id, { kind: 'graph', revision: state.revision, settingsHash: fingerprint(state.settings), model: resolved.spec, plans, createdAt: Date.now() });
+    const deckFor = course && typeof course.id === 'string' && typeof course.label === 'string' ? { id: course.id, label: course.label } : undefined;
+    preflights.set(id, { kind: 'graph', ...(deckFor ? { course: deckFor } : {}), revision: state.revision, settingsHash: fingerprint(state.settings), model: resolved.spec, plans, createdAt: Date.now() });
     for (const [key, value] of preflights) if (Date.now() - value.createdAt > 600000) preflights.delete(key);
     return { id, chunkCount: plans.length, propositionCount: new Set(propositionIds).size, estimatedTokens: plans.reduce((n, p) => n + p.tokens, 0), modelLabel: resolved.entry.name };
   });
   function rememberFilePlan(file, resolved, state, source, ranges, retryOf) {
-    const plans = fileGeneration.prepareFileChunks({ name: file.name, markdown: file.markdown, chunkBudget: state.settings.chunkBudget, entry: resolved.entry, ...(ranges ? { ranges } : {}) });
+    const plans = fileGeneration.prepareFileChunks({ name: file.name, markdown: file.markdown, chunkBudget: state.settings.chunkBudget, entry: resolved.entry, ...(ranges ? { ranges } : {}) }).map(p => ({ ...p, prompt: p.prompt + languageLine() }));
     const id = randomUUID(), sourceId = source?.id ?? randomUUID(), deckId = source?.deckId ?? randomUUID();
     preflights.set(id, { kind: 'file', file, sourceId, deckId, retryOf, revision: state.revision, settingsHash: fingerprint(state.settings), model: resolved.spec, plans, createdAt: Date.now() });
     for (const [key, value] of preflights) if (Date.now() - value.createdAt > 600000) preflights.delete(key);
     return { id, kind: 'file', name: file.name, chunkCount: plans.length, estimatedTokens: plans.reduce((n, p) => n + p.tokens, 0), modelLabel: resolved.entry.name };
   }
-  register('preflight-file', async input => {
+  const preflightFile = async input => {
     const file = fileGeneration.validateFileInput(input), state = store.get();
     const previous = Object.values(state.fileSources ?? {}).find(source => source.fingerprint === file.fingerprint);
     if (previous) return { existingSourceId: previous.id, ...(state.decks.some(d => d.id === previous.deckId) ? { deckId: previous.deckId } : {}), name: previous.name };
@@ -396,7 +414,8 @@ function activate(ctx) {
     if (concurrent) return { existingSourceId: concurrent.id, ...(latest.decks.some(d => d.id === concurrent.deckId) ? { deckId: concurrent.deckId } : {}), name: concurrent.name };
     if (activeBatch(latest)) fail('A generation batch is already active.');
     return rememberFilePlan(file, resolved, latest);
-  });
+  };
+  register('preflight-file', preflightFile);
   register('open-file-deck', ({ sourceId }) => {
     const source = fileSource(store.get(), sourceId);
     deck(store.get(), source.deckId);
@@ -417,7 +436,7 @@ function activate(ctx) {
     const resolved = await resolveModel(state.settings);
     return rememberFilePlan(file, resolved, state, source, ranges, batch.id);
   });
-  register('start-generation', async ({ preflightId, requestId }) => {
+  const startGeneration = async ({ preflightId, requestId }) => {
     requiredText(requestId, 'Request ID');
     const previous = store.get().batches.find(b => b.requestId === requestId);
     if (previous) { if (previous.preflightId !== preflightId) fail('This request ID was already used for different work.'); return view(); }
@@ -448,7 +467,7 @@ function activate(ctx) {
           else deck(s, source.deckId);
         }
         s.batches.push({ id: batchId, kind: plan.kind ?? 'graph', requestId, preflightId, status: 'running', cancelRequested: false, createdAt: Date.now(),
-          ...(plan.kind === 'file' ? { sourceId: plan.sourceId, deckId: plan.deckId, name: plan.file.name } : {}),
+          ...(plan.kind === 'file' ? { sourceId: plan.sourceId, deckId: plan.deckId, name: plan.file.name } : {}), ...(plan.course ? { course: plan.course } : {}),
           chunks: plan.plans.map(p => ({ id: randomUUID(), requestId: randomUUID(), ...(plan.kind === 'file' ? { start: p.start, end: p.end } : { targetIds: p.input.targets }), status: 'pending', taskId: null, added: 0 })) });
       }, 'batch-changed');
     } catch (error) { if (newSource && !Object.hasOwn(store.get().fileSources ?? {}, plan.sourceId)) store.removeSource(plan.sourceId); throw error; }
@@ -473,6 +492,28 @@ function activate(ctx) {
       });
     });
     return view();
+  };
+  register('start-generation', startGeneration);
+  // Teaching sessions: the teacher offers a deck when the lesson plan is done and calls this once the learner agrees.
+  ctx.registerTools?.({
+    agents: ['teacher', 'chat'],
+    create: () => [{
+      name: 'flashcards_make_deck', label: 'Make flashcards deck',
+      description: 'Make a flashcards deck (Flashcards plugin, reviewed with spaced repetition) from this lesson. When the lesson plan is finished, offer the learner a deck of what they learnt, in one short question; call this only after they accept. Pass a short deck title (the lesson topic) and the lesson\'s key facts, definitions, methods and examples as Markdown notes, faithful to what was taught. Generation runs in the background.',
+      parameters: { type: 'object', additionalProperties: false, required: ['title', 'notes'], properties: {
+        title: { type: 'string', description: 'Deck name, e.g. "Diagonalisation".' },
+        notes: { type: 'string', description: 'What the lesson taught, as Markdown (LaTeX math allowed).' },
+      } },
+      async execute(_id, p) {
+        const reply = t => ({ content: [{ type: 'text', text: t }], details: {} });
+        try {
+          const pre = await preflightFile({ name: String(p.title).slice(0, 80), markdown: p.notes });
+          if (pre.existingSourceId) return reply('This deck already exists in Flashcards.');
+          await startGeneration({ preflightId: pre.id, requestId: randomUUID() });
+          return reply(`The "${pre.name}" deck is being generated; it appears in Flashcards in a minute or two. Tell the learner where to find it.`);
+        } catch (error) { return reply(`Deck not made: ${error.message}`); }
+      },
+    }],
   });
   register('cancel-generation', ({ batchId }) => {
     const b = store.get().batches.find(b => b.id === batchId) ?? fail('Batch not found.');

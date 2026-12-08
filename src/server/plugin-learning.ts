@@ -9,6 +9,8 @@ export interface PluginLearningDeps {
 	isBusy(id: string): boolean;
 	isCompacting(id: string): boolean;
 	readMetadata(name: "render-settings.json" | "format.json"): unknown;
+	/** The app's labelled graph (course names on course groups); defaults to the bare snapshot. */
+	graph?: () => ReturnType<typeof graphSnapshot>;
 }
 
 /** A deliberately thin, read-only facade. Every read is fresh; this is not a
@@ -32,7 +34,7 @@ export function createPluginLearningData(deps: PluginLearningDeps): PluginLearni
 			if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Invalid learning session id");
 			return deps.chatStore.getChat(id);
 		},
-		graph: () => graphSnapshot({ chatStore: deps.chatStore, graphStore: deps.graphStore }),
+		graph: () => deps.graph?.() ?? graphSnapshot({ chatStore: deps.chatStore, graphStore: deps.graphStore }),
 		readGraphFile: (name) => {
 			if (!Object.hasOwn(readers, name)) throw new Error("Unknown learning-data file");
 			return readers[name]();
