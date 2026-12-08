@@ -9,7 +9,7 @@ export interface Settings {
   technicalDiagrams: boolean;
 }
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
-  version: 1, revision: 0, chemicalStructures: false, musicalNotation: false, technicalDiagrams: false,
+  version: 1, revision: 0, chemicalStructures: true, musicalNotation: true, technicalDiagrams: true, // Fork: all notations on by default
 });
 export const LANGUAGES: Record<Family, Language> = {
   chemicalStructures: "smiles", musicalNotation: "abc", technicalDiagrams: "tikz",

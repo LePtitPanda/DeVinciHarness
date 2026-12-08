@@ -7,6 +7,8 @@ import type { PluginBackendContext } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
 import { DEFAULT_SETTINGS, FAMILIES, INSTRUCTIONS, parseSettings } from "../src/contract.ts";
 
+const OFF = { ...DEFAULT_SETTINGS, chemicalStructures: false, musicalNotation: false, technicalDiagrams: false };
+
 function fixture(directory: string) {
   const controller = new AbortController();
   const handlers = new Map<string, (input: unknown) => unknown>();
@@ -25,10 +27,14 @@ test("all-off startup is nonwriting; only accepted toggles contribute exact prob
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "lh-rich-backend-"));
   const directory = path.join(temporary, "data");
   try {
+    const fresh = fixture(directory); const off = fresh.activate();
+    assert.deepEqual(fresh.call("get-settings"), DEFAULT_SETTINGS);
+    assert.equal(fresh.instructions.size, 3, "Fork: every family is on by default"); assert.equal(fs.existsSync(directory), false); off();
+    fs.mkdirSync(directory); fs.writeFileSync(path.join(directory, "settings.json"), JSON.stringify(OFF));
     const host = fixture(directory);
     const dispose = host.activate();
-    assert.deepEqual(host.call("get-settings"), DEFAULT_SETTINGS);
-    assert.equal(host.instructions.size, 0); assert.equal(fs.existsSync(directory), false);
+    assert.deepEqual(host.call("get-settings"), OFF);
+    assert.equal(host.instructions.size, 0);
     for (const family of FAMILIES) {
       const accepted = parseSettings(host.call("set-family", { family, enabled: true }));
       assert.equal(accepted[family], true);
@@ -63,7 +69,7 @@ for (const inkColor of [undefined, "white", "black"]) test(`legacy ${inkColor ??
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "lh-rich-theme-"));
   try {
     const file = path.join(directory, "settings.json");
-    const canonical = { ...DEFAULT_SETTINGS, revision: 4, technicalDiagrams: true };
+    const canonical = { ...OFF, revision: 4, technicalDiagrams: true };
     const original = JSON.stringify({ ...canonical, inkColor }) + "\n";
     fs.writeFileSync(file, original);
     const host = fixture(directory); const dispose = host.activate();
@@ -98,9 +104,9 @@ test("malformed/newer settings are refused without overwriting; failed atomic sa
     fs.rmSync(file);
     const host = fixture(directory); const dispose = host.activate();
     fs.mkdirSync(file); // rename cannot replace a directory
-    assert.throws(() => host.call("set-family", { family: "technicalDiagrams", enabled: true }));
+    assert.throws(() => host.call("set-family", { family: "technicalDiagrams", enabled: false }));
     assert.deepEqual(host.call("get-settings"), DEFAULT_SETTINGS);
-    assert.equal(host.instructions.size, 0); assert.equal(host.events.length, 0);
+    assert.equal(host.instructions.size, 3); assert.equal(host.events.length, 0);
     assert.deepEqual(fs.readdirSync(directory), ["settings.json"]);
     dispose();
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { PluginCodeBlockRenderer, PluginFrontendContext, PluginNotification, PluginSettingsSchema } from "learnharness-plugin-api";
 import { activate } from "../src/main.ts";
 import { DEFAULT_SETTINGS } from "../src/contract.ts";
+const OFF = { ...DEFAULT_SETTINGS, chemicalStructures: false, musicalNotation: false, technicalDiagrams: false };
 
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: Error) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 function fixture() {
@@ -28,30 +29,30 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
 test("all-off registrations and accepted cross-window revisions alone control families and settings", async () => {
   const host = fixture(); const activation = host.activate(); await flush();
-  assert.equal(host.calls[0]!.operation, "get-settings"); host.calls[0]!.result.resolve(DEFAULT_SETTINGS); const dispose = await activation;
+  assert.equal(host.calls[0]!.operation, "get-settings"); host.calls[0]!.result.resolve(OFF); const dispose = await activation;
   assert.equal(host.renderers.size, 0); assert.deepEqual(host.schema!.rows.map(row => [row.label, row.value]), [["Chemical structures", false], ["Musical notation", false], ["Technical diagrams", false]]);
   const save = host.schema!.rows[0]!.onChange(true as never);
   assert.deepEqual(host.calls[1]!.input, { family: "chemicalStructures", enabled: true }); assert.equal(host.renderers.size, 0);
   host.calls[1]!.result.reject(new Error("disk failure")); await assert.rejects(Promise.resolve(save), /disk failure/);
   assert.equal(host.schema!.rows[0]!.value, false);
-  host.publish({ ...DEFAULT_SETTINGS, revision: 2, chemicalStructures: true, technicalDiagrams: true });
+  host.publish({ ...OFF, revision: 2, chemicalStructures: true, technicalDiagrams: true });
   assert.deepEqual([...host.renderers.keys()], ["smiles", "tikz"]);
   host.reconnect(); await flush();
-  host.publish({ ...DEFAULT_SETTINGS, revision: 3, musicalNotation: true });
-  host.calls[2]!.result.resolve({ ...DEFAULT_SETTINGS, revision: 1, chemicalStructures: true }); await flush();
+  host.publish({ ...OFF, revision: 3, musicalNotation: true });
+  host.calls[2]!.result.resolve({ ...OFF, revision: 1, chemicalStructures: true }); await flush();
   assert.deepEqual([...host.renderers.keys()], ["abc"], "An older reconnect snapshot cannot roll back accepted settings.");
   dispose(); dispose(); assert.equal(host.renderers.size, 0); assert.equal(host.schema, undefined); assert.equal(host.notifications.size, 0); assert.equal(host.reconnects.size, 0);
 });
 
 test("legacy ink snapshots expose only family toggles and do not replace renderer registrations", async () => {
   const host = fixture(); const activation = host.activate(); await flush();
-  host.calls[0]!.result.resolve({ ...DEFAULT_SETTINGS, technicalDiagrams: true, inkColor: "black" }); const dispose = await activation;
+  host.calls[0]!.result.resolve({ ...OFF, technicalDiagrams: true, inkColor: "black" }); const dispose = await activation;
   const renderer = host.renderers.get("tikz");
   assert.deepEqual(host.schema!.rows.map(row => row.key), ["chemicalStructures", "musicalNotation", "technicalDiagrams"]);
-  host.publish({ ...DEFAULT_SETTINGS, revision: 2, technicalDiagrams: true, inkColor: "white" });
+  host.publish({ ...OFF, revision: 2, technicalDiagrams: true, inkColor: "white" });
   assert.equal(host.renderers.get("tikz"), renderer);
   assert.equal(host.schema!.rows.some(row => row.key === "inkColor"), false);
-  host.publish({ ...DEFAULT_SETTINGS, revision: 1, technicalDiagrams: false, inkColor: "black" });
+  host.publish({ ...OFF, revision: 1, technicalDiagrams: false, inkColor: "black" });
   assert.equal(host.renderers.get("tikz"), renderer, "older snapshots still cannot roll back family choices");
   assert.equal(host.calls.length, 1, "no ink write or extra settings read is needed");
   dispose();
@@ -59,10 +60,10 @@ test("legacy ink snapshots expose only family toggles and do not replace rendere
 
 test("a reconnect during an earlier snapshot gets its own fresh read; disable fences late activation", async () => {
   const host = fixture(); const activation = host.activate(); await flush(); host.reconnect();
-  host.calls[0]!.result.resolve(DEFAULT_SETTINGS); await activation; await flush();
-  assert.equal(host.calls.length, 2); host.calls[1]!.result.resolve({ ...DEFAULT_SETTINGS, revision: 1, musicalNotation: true }); await flush();
+  host.calls[0]!.result.resolve(OFF); await activation; await flush();
+  assert.equal(host.calls.length, 2); host.calls[1]!.result.resolve({ ...OFF, revision: 1, musicalNotation: true }); await flush();
   assert.deepEqual([...host.renderers.keys()], ["abc"]); host.cleanup();
   const late = fixture(); const pending = late.activate(); await flush(); late.controller.abort(); late.cleanup();
-  late.calls[0]!.result.resolve({ ...DEFAULT_SETTINGS, revision: 1, chemicalStructures: true }); const dispose = await pending;
+  late.calls[0]!.result.resolve({ ...OFF, revision: 1, chemicalStructures: true }); const dispose = await pending;
   assert.equal(late.renderers.size, 0); assert.equal(late.schema, undefined); dispose();
 });

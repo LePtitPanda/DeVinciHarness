@@ -58,7 +58,7 @@ test("actual Rich code blocks backend appends enabled-family instructions to eve
       for (const family of FAMILIES) assert.equal(extended.state.systemPrompt.includes(INSTRUCTIONS[family]), enabled.includes(family), `${role}: ${family}`);
     }
   }
-  assertPrompts([]);
+  assertPrompts(FAMILIES); // Fork: every family starts on
   for (const family of FAMILIES) await host.call("rich-code-blocks", "set-family", { family, enabled: true });
   assertPrompts(FAMILIES);
   const running = createProberAgent({ chatId: "already-running" } as never, { chatId: "already-running", engine: { model: faux.getModel(), streamFn: faux.streamSimple }, pluginContributions: host.agentContributions });
