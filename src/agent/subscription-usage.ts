@@ -12,14 +12,14 @@ import type { PlanUsage, UsageWindow } from "../core/prices.ts";
 const FILE = path.join(/* turbopackIgnore: true */ PATHS.data, "subscription-usage.json");
 
 function readAll(): Record<string, PlanUsage> {
-	try { return JSON.parse(fs.readFileSync(FILE, "utf8")) as Record<string, PlanUsage>; } catch { return {}; }
+	try { return JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ FILE, "utf8")) as Record<string, PlanUsage>; } catch { return {}; }
 }
 
 function save(label: string, windows: UsageWindow[]): void {
 	if (windows.length === 0) return;
 	const all = readAll();
 	all[label] = { label, at: Date.now(), windows };
-	try { fs.writeFileSync(FILE, JSON.stringify(all)); } catch { /* display-only data */ }
+	try { fs.writeFileSync(/* turbopackIgnore: true */ FILE, JSON.stringify(all)); } catch { /* display-only data */ }
 }
 
 const num = (v: unknown): number | undefined => {

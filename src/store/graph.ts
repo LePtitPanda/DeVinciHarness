@@ -204,7 +204,7 @@ export const graphStore: GraphStore = {
 		writePositionMap(positions);
 	},
 	readNodeSubjects(): Record<string, string> {
-		try { return JSON.parse(fs.readFileSync(NODE_SUBJECTS_FILE, "utf-8")) as Record<string, string>; } catch { return {}; }
+		try { return JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ NODE_SUBJECTS_FILE, "utf-8")) as Record<string, string>; } catch { return {}; }
 	},
 	writeNodeSubjects(subjects: Record<string, string>): void {
 		writeFileAtomicSync(NODE_SUBJECTS_FILE, JSON.stringify(subjects));
@@ -244,7 +244,7 @@ export const graphStore: GraphStore = {
  *  whole map. The updatedAt stamp exists for future live-physics conflict
  *  handling (a browser commit must be able to detect "the graph changed
  *  underneath me"); reads just return the map. */
-const NODE_SUBJECTS_FILE = path.join(path.dirname(POSITIONS_FILE), "node-subjects.json");
+const NODE_SUBJECTS_FILE = path.join(/* turbopackIgnore: true */ path.dirname(/* turbopackIgnore: true */ POSITIONS_FILE), "node-subjects.json");
 
 function readPositionMap(): Record<string, Position> {
 	let raw: string;

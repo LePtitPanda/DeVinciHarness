@@ -43,14 +43,14 @@ export function graphView(): GraphSnapshot {
  *  (a folder gaining its second file, or this rule's first run on an old
  *  graph) would never show. Lay out from scratch once when the groups change. */
 function relayoutIfGroupsChanged(): void {
-	const file = path.join(path.dirname(POSITIONS_FILE), "subject-groups.json");
+	const file = path.join(/* turbopackIgnore: true */ path.dirname(/* turbopackIgnore: true */ POSITIONS_FILE), "subject-groups.json");
 	const signature = JSON.stringify([...graphGroups(stores.graphStore)].sort());
 	let saved = null;
-	try { saved = fs.readFileSync(file, "utf8"); } catch { /* first run */ }
+	try { saved = fs.readFileSync(/* turbopackIgnore: true */ file, "utf8"); } catch { /* first run */ }
 	if (saved === signature) return;
 	settleGraphLayout({ readNodes: () => stores.graphStore.readNodes(), readChains: () => stores.graphStore.readChains(),
 		readSources: () => stores.graphStore.readSources(), readPositions: () => ({}), writePositions: (p) => stores.graphStore.writePositions(p) });
-	fs.writeFileSync(file, signature);
+	fs.writeFileSync(/* turbopackIgnore: true */ file, signature);
 }
 
 /** De Vinci folders are often named by course code ("MESIIN230226"); the
@@ -103,7 +103,7 @@ export function graphRevision(): number {
 		POSITIONS_FILE,
 	]) {
 		try {
-			revision = Math.max(revision, fs.statSync(file).mtimeMs);
+			revision = Math.max(revision, fs.statSync(/* turbopackIgnore: true */ file).mtimeMs);
 		} catch {
 			/* absent — nothing has ever written it */
 		}

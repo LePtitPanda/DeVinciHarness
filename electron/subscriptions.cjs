@@ -52,7 +52,7 @@ function resolvePackageExport(baseDirectory, specifier) {
 			const packageName = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
 			const subpath = specifier === packageName ? "." : `.${specifier.slice(packageName.length)}`;
 			const target = exportTarget(manifest.exports, subpath);
-			if (target) return pathToFileURL(path.join(path.dirname(manifestPath), target)).href;
+			if (target) return pathToFileURL(path.join(/* turbopackIgnore: true */ path.dirname(manifestPath), target)).href;
 		}
 	}
 	// Older Node fallback: resolve through the CJS hook with the import condition.
