@@ -2,6 +2,7 @@
  * Catalog resolution is key-independent; no provider dispatch/auth is needed.
  * Never mutate saved native messages: calculateCost mutates its usage.cost.
  */
+import { planUsage } from "../agent/subscription-usage.ts";
 import { calculateCost, type Usage } from "@earendil-works/pi-ai";
 import { piModels } from "../agent/models.ts";
 import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
@@ -43,7 +44,9 @@ export function turnCost(turn: TurnUsage): number | null {
 	return foldTurnCost(turn, callCost);
 }
 export function sessionCost(record: Pick<ChatRecord, "turns">) {
-	return foldSessionCost(record, callCost);
+	const pricing = foldSessionCost(record, callCost);
+	const usage = planUsage().filter((u) => pricing.subscriptionProviders?.includes(u.label));
+	return usage.length ? { ...pricing, planUsage: usage } : pricing;
 }
 export function jobCost(job: Pick<JobRecord, "usage">): number | null {
 	const usage = job.usage;

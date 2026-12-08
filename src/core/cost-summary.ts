@@ -56,6 +56,8 @@ export interface RecentRun {
 
 /** The cost pill's whole payload: stage totals + recent runs. */
 export interface GraphCostSummary {
+	/** Subscription usage left, shown in place of dollars when nothing was paid. */
+	planUsage?: import("./prices.ts").PlanUsage[];
 	subscriptionRuns?: number;
 	subscriptionProviders?: string[];
 	/** Inferred USD across all priced stages of all runs. */

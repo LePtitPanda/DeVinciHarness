@@ -70,7 +70,7 @@ import { SettingsSlider as SettingSlider } from "@/components/settings/controls"
 import Link from "next/link";
 import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
 import { incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
-import { planCostLabel } from "@/components/usage-format";
+import { planCostLabel, planWindows } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
 import { useAppearance } from "@/components/settings/appearance";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
@@ -299,12 +299,12 @@ function fmtRunCost(dollars: number | null, providers: readonly string[] = []): 
 function graphProviders(value: { subscriptionRuns?: number; subscriptionProviders?: string[] }): string[] {
 	return value.subscriptionProviders ?? ((value.subscriptionRuns ?? 0) > 0 ? ["ChatGPT"] : []);
 }
-function graphUsageLabel(costs: Pick<GraphCostSummary, "stages">): string {
+function graphUsageLabel(costs: Pick<GraphCostSummary, "stages" | "planUsage">): string {
 	const stages = [costs.stages.extraction, costs.stages.audit];
 	const providers = [...new Set(stages.flatMap(graphProviders))];
 	const priced = stages.some((stage) => stage.runs - stage.unpricedRuns - (stage.subscriptionRuns ?? 0) > 0);
 	const dollars = displayCostTotals(costs).totalDollars;
-	return planCostLabel(priced ? dollars : null, providers, (value) => `$${value.toFixed(2)}`);
+	return planCostLabel(priced ? dollars : null, providers, (value) => `${value.toFixed(2)}`, costs.planUsage);
 }
 
 /**
@@ -402,6 +402,11 @@ function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
 					)}
 				</span>
 			</div>
+			{costs.planUsage?.map((u) => (
+				<div key={u.label} className="mb-2 text-[11px] text-muted-foreground">
+					<span className="text-foreground">{u.label}</span> · {planWindows(u).join(" · ")}
+				</div>
+			))}
 			<div className="flex flex-col gap-1">
 				{stageRows.map(([label, stage]) => (
 					<div key={label} className="flex items-baseline justify-between gap-2 text-[11px]">

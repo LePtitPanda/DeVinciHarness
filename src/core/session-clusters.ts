@@ -50,14 +50,24 @@ export interface BirthSessionCluster {
  *  the source's import path alone, so the snapshot and the settle agree.
  *  Keys are "dir:<folder path>"; a file alone in its folder (or at the root) stays per-file. */
 export function subjectGroups(sources: ReadonlyArray<{ id: string; filePath: string }>): Map<string, string> {
-	const dirs = new Map(sources.map((s) => [s.id, s.filePath.split(/[\\/]/).slice(0, -1).filter(Boolean).join("/")]));
+	// A De Vinci course code in the path ("Séries (MESIMA230826)", "MESIMA230826") is the subject, whatever the folder is called.
+	const dirs = new Map(sources.map((s) => { const dir = s.filePath.split(/[\\/]/).slice(0, -1).filter(Boolean).join("/"); return [s.id, dir.match(/[A-Z]{6}\d{6}/)?.[0] ?? dir]; }));
 	const count = new Map<string, number>();
 	for (const dir of dirs.values()) if (dir) count.set(dir, (count.get(dir) ?? 0) + 1);
 	// A folder holding one file is no subject: that file keeps its own name.
 	return new Map([...dirs].flatMap(([id, dir]) => (count.get(dir) ?? 0) >= 2 ? [[id, `dir:${dir}`] as [string, string]] : []));
 }
+/** Every grouping the graph uses: course folders for imported files, plus the
+ *  AI's per-node subject for chat-born nodes (a chat mixing courses splits). */
+export function graphGroups(store: { readSources(): ReadonlyArray<{ id: string; filePath: string }>; readNodeSubjects?(): Record<string, string> }, sources = store.readSources()): Map<string, string> {
+	return new Map([...subjectGroups(sources), ...Object.entries(store.readNodeSubjects?.() ?? {})]);
+}
 function groupKey(birth: string | null, groups?: ReadonlyMap<string, string>): string | null {
 	return birth === null ? null : groups?.get(birth) ?? birth;
+}
+function nodeKey(node: Pick<GraphNode, "id" | "provenance">, groups?: ReadonlyMap<string, string>): string | null {
+	const birth = birthSessionOf(node);
+	return birth === null ? null : groups?.get(node.id) ?? groupKey(birth, groups);
 }
 
 /** A node's birth session: its first surviving provenance point's chatId.
@@ -79,7 +89,7 @@ export function birthSessionPartition(nodes: readonly GraphNode[], groups?: Read
 	for (const node of nodes) {
 		if (seen.has(node.id)) continue;
 		seen.add(node.id);
-		const birth = groupKey(birthSessionOf(node), groups);
+		const birth = nodeKey(node, groups);
 		if (birth === null) continue;
 		const bucket = members.get(birth);
 		if (bucket) bucket.push(node.id);
@@ -132,7 +142,7 @@ export function attachImpToCommunities(
 	chains: ReadonlyArray<Pick<GraphChain, "id" | "premises" | "conclusion" | "provenance">>,
 	groups?: ReadonlyMap<string, string>,
 ): void {
-	const birthById = new Map(propositions.map((node) => [node.id, groupKey(birthSessionOf(node), groups)]));
+	const birthById = new Map(propositions.map((node) => [node.id, nodeKey(node, groups)]));
 	const live = new Set(propositions.map((node) => node.id));
 	for (const chain of chains) {
 		if (chain.premises.length < 2) continue;

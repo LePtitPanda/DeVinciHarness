@@ -4,6 +4,7 @@ import { drawSelection, EditorView, keymap, lineNumbers } from '@codemirror/view
 import { history, historyKeymap, indentMore, insertNewlineAndIndent, standardKeymap } from '@codemirror/commands';
 import { bracketMatching, indentOnInput, indentUnit, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { csharp } from '@codemirror/legacy-modes/mode/clike';
+import { standardSQL } from '@codemirror/legacy-modes/mode/sql';
 import { oneDarkHighlightStyle } from '@codemirror/theme-one-dark';
 import { lintGutter, setDiagnostics } from '@codemirror/lint';
 
@@ -11,7 +12,7 @@ const lf = (s) => String(s ?? '').replace(/\r\n?/g, '\n');
 // The host keeps these keys (submit, field cycling); the editor gets them through handleKeyDown.
 const RESERVED = new Set(['Tab', 'Shift-Tab', 'Enter', 'Shift-Enter', 'Mod-Enter', 'Escape']);
 
-function codeView(parent, code, editable, onChange) {
+function codeView(parent, code, editable, onChange, mode = csharp) {
   const access = new Compartment();
   const lock = (on) => [EditorState.readOnly.of(!on), EditorView.editable.of(on)];
   const view = new EditorView({
@@ -21,7 +22,7 @@ function codeView(parent, code, editable, onChange) {
       extensions: [
         lineNumbers(), lintGutter(), history(), drawSelection(), bracketMatching(), indentOnInput(),
         EditorState.tabSize.of(4), indentUnit.of('    '),
-        StreamLanguage.define(csharp), syntaxHighlighting(oneDarkHighlightStyle),
+        StreamLanguage.define(mode), syntaxHighlighting(oneDarkHighlightStyle),
         access.of(lock(editable)),
         keymap.of([...standardKeymap, ...historyKeymap].filter((b) => ![b.key, b.mac, b.win, b.linux].some((k) => k && RESERVED.has(k)))),
         EditorView.updateListener.of((u) => { if (u.docChanged && onChange) onChange(u.state.doc.toString()); }),
@@ -41,7 +42,11 @@ function markErrors(view, result) {
   })));
 }
 
-export function csharpRenderer({ call, t, el }) {
+// kind 'sql': the same workspace for SQL exercises (backend in sql.cjs).
+export function csharpRenderer({ call, t: tr, el, kind = 'csharp' }) {
+  const SQL = { csCompiling: 'sqlRunning', csInput: 'sqlData', csCrash: 'sqlError', csExpected: 'sqlExpected', csOutput: 'sqlOutput' };
+  const t = (k, ...a) => tr(kind === 'sql' && SQL[k] ? SQL[k] : k, ...a);
+  const mode = kind === 'sql' ? standardSQL : csharp;
   const pre = (text, cls = '') => el('pre', { class: `dv-cs-pre ${cls}` }, text === '' ? t('csEmpty') : text);
 
   function renderResults(box, result, onLine) {
@@ -89,7 +94,7 @@ export function csharpRenderer({ call, t, el }) {
   const goTo = (view) => (n) => { const line = view.state.doc.line(Math.min(n, view.state.doc.lines)); view.dispatch({ selection: { anchor: line.from }, scrollIntoView: true }); view.focus(); };
 
   return {
-    id: 'csharp',
+    id: kind,
     supportedContractVersions: [1],
     layout: 'workspace',
     mountSubmissionEditor(container, context) {
@@ -104,9 +109,9 @@ export function csharpRenderer({ call, t, el }) {
       const hint = el('span', { class: 'dv-muted' }, t('csRunHelp'));
       const results = el('div', { class: 'dv-cs-results' }, el('p', { class: 'dv-muted' }, t('csResultsHere')));
       const editorBox = el('div', { class: 'dv-cs-editor' });
-      frame.append(el('div', { class: 'dv-cs-bar' }, el('span', { class: 'dv-cs-lang' }, 'C#'), hint, runBtn), el('div', { class: 'dv-cs-body' }, editorBox, results));
+      frame.append(el('div', { class: 'dv-cs-bar' }, el('span', { class: 'dv-cs-lang' }, kind === 'sql' ? 'SQL' : 'C#'), hint, runBtn), el('div', { class: 'dv-cs-body' }, editorBox, results));
       container.append(frame);
-      const editor = codeView(editorBox, first, active, (code) => { publish(code); save(code); });
+      const editor = codeView(editorBox, first, active, (code) => { publish(code); save(code); }, mode);
       const idle = () => { runBtn.disabled = running || !active; runBtn.textContent = `▶ ${t('csRun')}`; };
       // Run: the visible tests here at once, then the code goes to the AI, which runs every test and reviews it.
       runBtn.addEventListener('click', async () => {
@@ -114,7 +119,7 @@ export function csharpRenderer({ call, t, el }) {
         running = true; runBtn.disabled = true; runBtn.textContent = t('csRunning');
         results.replaceChildren(el('p', { class: 'dv-muted' }, t('csCompiling')));
         try {
-          const result = await call('csharp-run', { payload: context.input.payload, code: editor.view.state.doc.toString() });
+          const result = await call(`${kind}-run`, { payload: context.input.payload, code: editor.view.state.doc.toString() });
           if (disposed) return;
           markErrors(editor.view, result);
           renderResults(results, result, goTo(editor.view));
@@ -162,7 +167,7 @@ export function csharpRenderer({ call, t, el }) {
       const box = el('div', { class: 'dv-cs' }), editorBox = el('div', { class: 'dv-cs-editor' });
       box.append(editorBox);
       container.append(box);
-      const editor = codeView(editorBox, context.submission, false);
+      const editor = codeView(editorBox, context.submission, false, undefined, mode);
       const out = el('div', { class: 'dv-cs dv-cs-results' });
       (context.footerContainer ?? container).append(out);
       if (context.processing && 'error' in context.processing) out.append(el('p', { class: 'dv-cs-bad' }, `${t('csNotRun')} ${context.processing.error}`));

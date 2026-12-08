@@ -203,6 +203,12 @@ export const graphStore: GraphStore = {
 	writePositions(positions: Record<string, Position>): void {
 		writePositionMap(positions);
 	},
+	readNodeSubjects(): Record<string, string> {
+		try { return JSON.parse(fs.readFileSync(NODE_SUBJECTS_FILE, "utf-8")) as Record<string, string>; } catch { return {}; }
+	},
+	writeNodeSubjects(subjects: Record<string, string>): void {
+		writeFileAtomicSync(NODE_SUBJECTS_FILE, JSON.stringify(subjects));
+	},
 
 	/** THE DESTRUCTIVE SEAM (wave 6 session deletion): atomic full-content
 	 *  replacement per provided ledger (atomic-write.ts: crashes mid-write
@@ -238,6 +244,8 @@ export const graphStore: GraphStore = {
  *  whole map. The updatedAt stamp exists for future live-physics conflict
  *  handling (a browser commit must be able to detect "the graph changed
  *  underneath me"); reads just return the map. */
+const NODE_SUBJECTS_FILE = path.join(path.dirname(POSITIONS_FILE), "node-subjects.json");
+
 function readPositionMap(): Record<string, Position> {
 	let raw: string;
 	try {

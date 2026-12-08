@@ -142,11 +142,29 @@ test('csharp: learner code replaces the marker line and compile errors map back 
   ]);
 });
 
-test('ics: computer-science courses are unsupported except Algorithmique & POO', () => {
+test('ics: C# and SQL courses are supported, other computer-science courses are not', () => {
   const cal = (summary) => parseIcs(['BEGIN:VCALENDAR', 'BEGIN:VEVENT', `SUMMARY:${summary}`, 'DTSTART:20261120T081500', 'DTEND:20261120T094500', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'))[0];
   assert.equal(cal('[MESIIN230226]Algorithmique & POO [TP]X').coding, false);
   assert.equal(cal('[MESIIN230226]Algorithmique & POO [TP]X').csharp, true);
-  assert.equal(cal('[MESIIN230426]Structures de données [TD]X').csharp, false);
-  assert.equal(cal('[MESIIN230426]Structures de données [TD]X').coding, true);
+  assert.equal(cal('[MESIIN230426]Structures de données [TD]X').csharp, true);
+  assert.equal(cal('[MESIIN230426]Structures de données [TD]X').coding, false);
+  assert.equal(cal('[MESIIN230526]Conception de bases de données [TD]X').sql, true);
+  assert.equal(cal('[MESIIN230526]Conception de bases de données [TD]X').coding, false);
+  assert.equal(cal('[MESIIN240426]Complexité [TD]X').coding, true);
   assert.equal(cal('[MESIMA110225]Algèbre [CM]X').coding, false);
+});
+
+test('sql: rows compared with the reference, order-free unless asked, errors and runaway queries caught', async () => {
+  const { runSql } = require('../src/sql.cjs');
+  const base = { schema: 'CREATE TABLE e(id INTEGER PRIMARY KEY, name TEXT, dept TEXT);', tests: [{ data: "INSERT INTO e VALUES (1,'a;b','x'),(2,'b','y'),(3,'c','x');" }], reference: "SELECT name FROM e WHERE dept = 'x'" };
+  let r = await runSql({ ...base, code: "-- names; in x\nSELECT name FROM e WHERE dept='x' ORDER BY name DESC;" });
+  assert.equal(r.passed, 1);
+  r = await runSql({ ...base, ordered: true, code: "SELECT name FROM e WHERE dept='x' ORDER BY name DESC" });
+  assert.equal(r.tests[0].status, 'wrong');
+  r = await runSql({ ...base, code: 'SELEC name FROM e' });
+  assert.equal(r.tests[0].status, 'crash');
+  r = await runSql({ ...base, timeLimitMs: 500, code: 'WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c) SELECT count(*) FROM c' });
+  assert.equal(r.tests[0].status, 'timeout');
+  r = await runSql({ ...base, reference: "UPDATE e SET dept='x'", check: 'SELECT id, dept FROM e', code: "UPDATE e SET dept = 'x' WHERE dept <> 'x';" });
+  assert.equal(r.passed, 1);
 });

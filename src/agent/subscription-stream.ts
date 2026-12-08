@@ -5,6 +5,7 @@ import { NATIVE_SUBSCRIPTIONS, type NativeSubscriptionScope } from "../core/cont
 import { nativeSubscriptionId, nativeSubscriptionBackgroundAllowed, subscriptionScope, subscriptionScopeCurrent, subscriptionAdmissionScope, subscriptionLease, subscriptionAbortController, subscriptionDenial } from "./subscription-bridge.ts";
 import { markUnadmittedUsage, type SubscriptionDispatchLifecycle } from "./subscription-request-cycle.ts";
 import { capturePreparedBackgroundPayload } from "./background-capture.ts";
+import { recordCodexEvent, recordCodexHeaders } from "./subscription-usage.ts";
 
 export function nativeSubscriptionError(provider: string, message: string): string {
 	const label = NATIVE_SUBSCRIPTIONS.find((p) => p.logicalId === provider)?.label ?? "Subscription";
@@ -62,6 +63,11 @@ export function nativeSubscriptionStream(provider: Provider, background: () => b
 				const fetch = options?.fetch ?? globalThis.fetch;
 				const source = provider.streamSimple(transport, subscriptionHistory(normalizeContext(context), logicalModel, nativeId), {
 					...options, apiKey: auth.apiKey, headers: { ...options?.headers, ...auth.headers }, signal, maxRetries: 0,
+					// Fork: Codex reports plan usage left with each reply; keep it for the usage labels.
+					...(nativeId === "openai-codex" ? {
+						onResponse: async (response: { status: number; headers: Record<string, string> }, model: Model<Api>) => { recordCodexHeaders("OpenAI Codex", response.headers); await options?.onResponse?.(response, model); },
+						onProviderStreamEvent: async (event: unknown, model: Model<Api>) => { recordCodexEvent("OpenAI Codex", event); await options?.onProviderStreamEvent?.(event, model); },
+					} : {}),
 					fetch: (input, init) => {
 						check(); if (committed) throw new Error("Subscription requests do not retry after dispatch");
 						lifecycle?.beforeDispatch(subscriptionAdmissionScope(scope!)); committed = true; return fetch(input, init);

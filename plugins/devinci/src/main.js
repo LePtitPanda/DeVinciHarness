@@ -55,7 +55,8 @@ export function activate(ctx) {
   }
   // Algo & POO exams are C# code on Schooding: nothing to ask about written parts or other platforms.
   const CSHARP_CONTEXT = 'This course is examined by writing C# code on Schooding, so practise with C# exercises (csharp_problem) and do not ask the learner about written parts or other exam platforms. ';
-  const practiseExam = (e) => startStudy({ title: `${e.title} · ${t('tPractice')}`, kind: 'practice', request: `Give me practice problems for my ${e.title} exam.`, context: `The exam is on ${e.start.slice(0, 10)} at ${e.start.slice(11)}; ${e.csharp ? CSHARP_CONTEXT : 'check the course announcements for what it covers. '}` });
+  const SQL_CONTEXT = 'For writing SQL, pose sql_problem exercises; keep modelling and theory as normal problems. ';
+  const practiseExam = (e) => startStudy({ title: `${e.title} · ${t('tPractice')}`, kind: 'practice', request: `Give me practice problems for my ${e.title} exam.`, context: `The exam is on ${e.start.slice(0, 10)} at ${e.start.slice(11)}; ${e.csharp ? CSHARP_CONTEXT : `${e.sql ? SQL_CONTEXT : ''}check the course announcements for what it covers. `}` });
   const reviseExam = (e) => startStudy({ title: `${e.title} · ${t('tRevision')}`, request: `Help me revise for my ${e.title} exam.`, context: `The exam is on ${e.start.slice(0, 10)} at ${e.start.slice(11)}; check the course announcements for what it covers. ` });
 
   // ── shared form pieces (settings page and setup) ──
@@ -219,6 +220,8 @@ export function activate(ctx) {
       { key: 'recap', label: t('mRecap'), onSelect: () => startStudy({ title: `${c} · ${t('tRecap')}`, request: `Recap my ${c} class (${e.type || 'class'} on ${e.start.slice(0, 10)}) and check I understood it.`, context: 'Use the most recent material in that Moodle course. ' }) },
       { key: 'quiz', label: t('mQuiz'), onSelect: () => startStudy({ title: `${c} · ${t('tQuiz')}`, kind: 'practice', request: `Quiz me on ${c}.` }) },
     ];
+    // The SQL course is hybrid: the usual sessions plus SQL exercises.
+    if (e.sql) items.push({ key: 'sql', label: t('mSql'), onSelect: () => startStudy({ title: `${c} · ${t('tPractice')}`, kind: 'practice', request: `Give me SQL exercises for ${c}.`, context: SQL_CONTEXT }) });
     ctx.ui.openMenu(anchor, { label: c, items }, { signal: ctx.signal });
   }
 
@@ -259,6 +262,7 @@ export function activate(ctx) {
   });
 
   ctx.registerProblemRenderer(csharpRenderer({ call: (name, input) => ctx.call(name, input), t, el }));
+  ctx.registerProblemRenderer(csharpRenderer({ call: (name, input) => ctx.call(name, input), t, el, kind: 'sql' }));
   ctx.registerAction({ id: 'open-home', name: 'De Vinci', icon: ICON, run: () => ctx.app.openView('home') });
   ctx.registerAction({ id: 'open-timetable', name: lang === 'fr' ? 'Emploi du temps' : 'Timetable', icon: CAL_ICON, run: () => ctx.app.openView('timetable') });
 

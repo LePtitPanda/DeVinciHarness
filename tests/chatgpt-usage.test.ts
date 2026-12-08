@@ -4,7 +4,7 @@ import { callCost, sessionCost, turnCost, jobCost } from "../src/server/pricing.
 import { graphCostSummary as foldGraphCostSummary, type CostSummaryInput } from "../src/core/cost-summary.ts";
 const graphCostSummary = (input: CostSummaryInput) => foldGraphCostSummary(input, callCost);
 import type { TurnUsage } from "../src/core/contracts.ts";
-import { planCostLabel } from "../components/usage-format.ts";
+import { planCostLabel, planWindows } from "../components/usage-format.ts";
 const step = { inputTokens: 1000, outputTokens: 100, cacheReadTokens: undefined, cacheWriteTokens: undefined, reasoningTokens: undefined };
 const turn = (model: string, steps = [step]): TurnUsage => ({ id: "scratch-turn", messageId: "scratch-message", at: "2026-10-19T00:00:00Z", model, steps });
 
@@ -43,4 +43,13 @@ test("graph extraction and audit preserve subscription identity separately from 
 	assert.equal(zero.runs[0]!.dollars, 0); assert.equal(zero.unpricedRuns, 0); assert.equal(zero.subscriptionRuns, 1);
 	const capped = graphCostSummary({ recentCap: 0, chats: [{ title: "Scratch", extractions: [{ ...base, stages: { ...base.stages, auditor: { model: "unknown:model", steps: [step] } } }] }], sources: [] });
 	assert.equal(capped.runs.length, 0); assert.equal(capped.unpricedRuns, 1);
+});
+
+test("subscription usage left replaces a $0 figure and the bare plan name", () => {
+	const now = 1_000_000_000;
+	const codex = { label: "OpenAI Codex", at: now, windows: [{ usedPercent: 23, windowMinutes: 300, resetsAt: now + 130 * 60_000 }, { usedPercent: 40, windowMinutes: 10080 }] };
+	assert.equal(planCostLabel(0, [], undefined, [codex]), "Codex 60% left");
+	assert.equal(planCostLabel(null, ["OpenAI Codex"], undefined, [codex]), "Codex 60% left");
+	assert.equal(planCostLabel(1.5, [], undefined, [codex]), "$1.50 + Codex 60% left");
+	assert.deepEqual(planWindows(codex, now), ["5 h: 77% left, resets in 2 h", "7 d: 60% left"]);
 });

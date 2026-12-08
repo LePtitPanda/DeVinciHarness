@@ -145,6 +145,9 @@ export interface GraphStore {
 	readPositions(): Record<string, Position>;
 	/** Replace the whole ledger (the settle is a full-graph computation). */
 	writePositions(positions: Record<string, Position>): void;
+	/** AI subject per chat-born node (nodeId → "dir:<course>" | "topic:<name>" | its chat id). */
+	readNodeSubjects?(): Record<string, string>;
+	writeNodeSubjects?(subjects: Record<string, string>): void;
 
 	/** THE DESTRUCTIVE SEAM (session-deletion wave 6, owner 2026-09-22 —
 	 *  the first non-append operation on these ledgers): atomically

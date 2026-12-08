@@ -66,7 +66,7 @@ import type {
 } from "./contracts.ts";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import { formatChainLine } from "./chains.ts";
-import { attachImpToCommunities, birthSessionOf, birthSessionPartition, subjectGroups } from "./session-clusters.ts";
+import { attachImpToCommunities, birthSessionOf, birthSessionPartition, graphGroups } from "./session-clusters.ts";
 import { sourceFileLabel } from "./source-label.ts";
 import type { ChatStore, GraphStore } from "./ports.ts";
 
@@ -567,7 +567,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 	// but renders unlabeled — honest, never guessed.
 	// PROPOSITIONS ONLY (owner, 2026-09-30): derived implication nodes
 	// never partition — the stored world clusters, its image follows.
-	const groups = subjectGroups([...sourcePaths].map(([id, filePath]) => ({ id, filePath })));
+	const groups = graphGroups(deps.graphStore, [...sourcePaths].map(([id, filePath]) => ({ id, filePath })));
 	const communities = birthSessionPartition(graph.nodes, groups);
 	const clusters: Cluster[] = communities
 		.filter((community) => community.members.length >= MIN_CLUSTER_SIZE)
@@ -576,7 +576,7 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 			const file = fileSources[community.id];
 			return {
 				id: community.id,
-				label: community.id.startsWith("dir:") ? folderLabel(community.id.slice(4), folderNames) : sessions[community.id] ?? (file === undefined ? null : sourceNames[community.id] ?? sourceFileLabel(file)),
+				label: community.id.startsWith("topic:") ? community.id.slice(6) : community.id.startsWith("dir:") ? folderLabel(community.id.slice(4), folderNames) : sessions[community.id] ?? (file === undefined ? null : sourceNames[community.id] ?? sourceFileLabel(file)),
 				members: community.members,
 			};
 		});

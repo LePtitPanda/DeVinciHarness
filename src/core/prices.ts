@@ -4,7 +4,12 @@ import type { CallUsage, ChatRecord, JobRecord, TurnUsage } from "./contracts.ts
 import { NATIVE_SUBSCRIPTIONS } from "./contracts/subscriptions.ts";
 
 export type CallPricer = (usage: Partial<CallUsage>, model: string) => number | null;
+/** Plan usage the subscription last reported (agent/subscription-usage.ts). */
+export interface UsageWindow { usedPercent: number; windowMinutes?: number; resetsAt?: number }
+export interface PlanUsage { label: string; at: number; windows: UsageWindow[] }
+
 export interface SessionPricing {
+	planUsage?: PlanUsage[];
 	cost: number;
 	unpriced: number;
 	subscription?: number;

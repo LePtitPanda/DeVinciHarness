@@ -38,11 +38,13 @@ function parseIcs(text) {
     e.title ??= (e.summary || '').replace(/^\[[^\]]*\]\s*/, '').replace(/\s*\[[^\]]*\].*$/, '') || e.summary || 'Untitled';
     e.type ??= /\[([^\]]+)\]/.exec((e.summary || '').replace(/^\[[^\]]*\]/, ''))?.[1] ?? '';
     e.exam = /exam/i.test(e.type) || /\[Examen\]/i.test(e.summary || '');
-    // ESILV computer-science courses carry an IN code (e.g. [MESIIN230226]). Only the C# course
-    // (Algorithmique et programmation orientée objet) has code exercises so far; the others stay unsupported.
+    // ESILV computer-science courses carry an IN code (e.g. [MESIIN230226]). The C# courses
+    // (Algorithmique & POO, Structures de données) and the SQL one (Conception de bases de données) have
+    // code exercises so far; the others stay unsupported.
     const it = /^\[[A-Z]{4}IN\d/.test(e.summary || '');
-    e.csharp = it && /orient[ée]e objet|\bPOO\b/i.test(e.summary || '');
-    e.coding = it && !e.csharp;
+    e.csharp = it && /orient[ée]e objet|\bPOO\b|structures? de donn[ée]es/i.test(e.summary || '');
+    e.sql = it && /bases? de donn[ée]es/i.test(e.summary || '');
+    e.coding = it && !e.csharp && !e.sql;
   }
   return events.sort((a, b) => a.start.localeCompare(b.start));
 }

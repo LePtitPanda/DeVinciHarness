@@ -5,7 +5,9 @@ import type { GraphSnapshot } from "../core/contracts.ts";
 import type { GraphCostSummary } from "../core/cost-summary.ts";
 import { graphCostSummary } from "../core/cost-summary.ts";
 import { graphSnapshot } from "../core/graph.ts";
-import { birthSessionPartition, subjectGroups } from "../core/session-clusters.ts";
+import { graphGroups } from "../core/session-clusters.ts";
+import { kickNodeSubjects } from "./ai-naming.ts";
+import { planUsage } from "../agent/subscription-usage.ts";
 import { settleGraphLayout } from "../core/layout-settle.ts";
 import {
 	deleteNodeTraces,
@@ -26,8 +28,15 @@ export function graphView(): GraphSnapshot {
 	const names = Object.fromEntries(Object.entries(organization.placements).flatMap(([id, p]) => p.name === undefined ? [] : [[id, p.name]]));
 	relayoutIfGroupsChanged();
 	const courses = courseTitles();
-	const folders = Object.fromEntries(organization.folders.flatMap((f) => f.importPath === undefined ? [] : [[f.importPath, courses.get(f.name) ?? f.name]]));
-	return graphSnapshot(stores, names, folders);
+	const folders: Record<string, string> = Object.fromEntries(courses);
+	for (const f of organization.folders) {
+		if (f.importPath === undefined) continue;
+		const code = f.importPath.match(/[A-Z]{6}\d{6}/)?.[0];
+		folders[code ?? f.importPath] = courses.get(code ?? f.name) ?? f.name;
+	}
+	const snapshot = graphSnapshot(stores, names, folders);
+	kickNodeSubjects(new Map(snapshot.clusters.flatMap((c) => c.id.startsWith("dir:") && c.label ? [[c.id, c.label] as [string, string]] : [])), relayoutIfGroupsChanged);
+	return snapshot;
 }
 
 /** The resting layout anchors every node where it was, so a new grouping
@@ -35,7 +44,7 @@ export function graphView(): GraphSnapshot {
  *  graph) would never show. Lay out from scratch once when the groups change. */
 function relayoutIfGroupsChanged(): void {
 	const file = path.join(path.dirname(POSITIONS_FILE), "subject-groups.json");
-	const signature = JSON.stringify([...subjectGroups(stores.graphStore.readSources())].sort());
+	const signature = JSON.stringify([...graphGroups(stores.graphStore)].sort());
 	let saved = null;
 	try { saved = fs.readFileSync(file, "utf8"); } catch { /* first run */ }
 	if (saved === signature) return;
@@ -73,7 +82,8 @@ export function graphCosts(): GraphCostSummary {
 		.readSources()
 		.filter((s) => s.extractions?.length)
 		.map((s) => ({ filePath: s.filePath, extractions: s.extractions! }));
-	return graphCostSummary({ chats, sources }, callCost);
+	const usage = planUsage();
+	return { ...graphCostSummary({ chats, sources }, callCost), ...(usage.length ? { planUsage: usage } : {}) };
 }
 
 /** The graph's version stamp (session-deletion wave 6): the max mtime

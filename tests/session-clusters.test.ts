@@ -25,6 +25,7 @@ import {
 	birthSessionPartition,
 	impClusterKey,
 	subjectGroups,
+	graphGroups,
 } from "../src/core/session-clusters.ts";
 
 // ─── fixtures ────────────────────────────────────────────────────────────────
@@ -358,7 +359,7 @@ describe("graphSnapshot imp-node cluster assignment (physics arc, 2026-09-30)", 
 describe("subject grouping (files cluster by import folder)", () => {
 	it("merges files from one folder, keeps root files and chats apart", () => {
 		const groups = subjectGroups([
-			{ id: "src_a", filePath: "De Vinci/MESIIN230226/Cours_1.pdf" },
+			{ id: "src_a", filePath: "De Vinci/Algo (MESIIN230226)/Cours_1.pdf" },
 			{ id: "src_b", filePath: "De Vinci\\MESIIN230226\\TD1_2.pdf" },
 			{ id: "src_c", filePath: "loose.pdf" },
 		]);
@@ -367,7 +368,19 @@ describe("subject grouping (files cluster by import folder)", () => {
 			node("n3", "C", [pt("src_c")]), node("n4", "D", [pt("chat_x")]),
 		], groups);
 		assert.deepEqual(parts.map((p) => [p.id, p.members]), [
-			["dir:De Vinci/MESIIN230226", ["n1", "n2"]], ["chat_x", ["n4"]], ["src_c", ["n3"]],
+			["dir:MESIIN230226", ["n1", "n2"]], ["chat_x", ["n4"]], ["src_c", ["n3"]],
+		]);
+	});
+	it("splits a chat's nodes across the subjects the AI gave them", () => {
+		const groups = graphGroups({
+			readSources: () => [{ id: "src_a", filePath: "C/MESIMA230326/a.pdf" }, { id: "src_b", filePath: "C/MESIMA230326/b.pdf" }],
+			readNodeSubjects: () => ({ n2: "dir:MESIMA230326", n3: "topic:Probabilités" }),
+		});
+		const parts = birthSessionPartition([
+			node("n1", "A", [pt("src_a")]), node("n2", "B", [pt("chat_x")]), node("n3", "C", [pt("chat_x")]), node("n4", "D", [pt("chat_x")]),
+		], groups);
+		assert.deepEqual(parts.map((p) => [p.id, p.members]), [
+			["dir:MESIMA230326", ["n1", "n2"]], ["chat_x", ["n4"]], ["topic:Probabilités", ["n3"]],
 		]);
 	});
 });
