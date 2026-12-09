@@ -24,33 +24,62 @@
  * values stay for validation to reject honestly.
  */
 
-/** One property schema of a TypeBox object (the shapes this fork emits:
- * literal unions carry anyOf[{const}], scalars carry type). */
+/** One property schema: TypeBox (literal unions carry anyOf[{const}]) or a plugin's plain
+ *  JSON Schema (enum, type arrays, nested properties/items). */
 type PropSchema = {
-	type?: string;
+	type?: string | string[];
 	const?: unknown;
+	enum?: unknown[];
 	anyOf?: PropSchema[];
+	oneOf?: PropSchema[];
+	properties?: Record<string, PropSchema>;
+	items?: PropSchema;
+	required?: string[];
+	additionalProperties?: unknown;
 };
+
+const members = (prop: PropSchema): PropSchema[] => [...(prop.anyOf ?? []), ...(prop.oneOf ?? [])];
 
 /** The literal values a property accepts ([] when it is not a literal
  *  union / bare literal). */
 function literalsOf(prop: PropSchema): unknown[] {
-	if (prop.anyOf) return prop.anyOf.flatMap((m) => literalsOf(m));
+	if (members(prop).length) return members(prop).flatMap((m) => literalsOf(m));
+	if (prop.enum) return prop.enum;
 	return "const" in prop ? [prop.const] : [];
+}
+
+/** Every JSON type the property accepts ([] = unconstrained). */
+function typesOf(prop: PropSchema): string[] {
+	const own = Array.isArray(prop.type) ? prop.type : prop.type ? [prop.type] : [];
+	return [...own, ...members(prop).flatMap(typesOf)];
 }
 
 /** Does the property accept null (Type.Null standalone or as a union
  *  member)? */
 function acceptsNull(prop: PropSchema): boolean {
-	if (prop.type === "null") return true;
-	return (prop.anyOf ?? []).some((m) => m.type === "null");
+	return typesOf(prop).includes("null") || literalsOf(prop).includes(null);
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+function fits(value: unknown, types: string[]): boolean {
+	return types.some((t) => t === "object" ? isPlainObject(value) : t === "array" ? Array.isArray(value)
+		: t === "integer" ? Number.isInteger(value) : t === "null" ? value === null : typeof value === t);
+}
+/** The object/array schema a union member describes, for recursing. */
+function shapeOf(prop: PropSchema, kind: "object" | "array"): PropSchema | undefined {
+	if (typesOf({ type: prop.type }).includes(kind) || (kind === "object" ? prop.properties : prop.items)) return prop;
+	for (const m of members(prop)) { const s = shapeOf(m, kind); if (s) return s; }
+	return undefined;
 }
 
 /** JSON.parse that never throws (undefined for malformed input). */
 function tryParse(raw: string): unknown {
 	try {
 		return JSON.parse(raw) as unknown;
-	} catch {
+	} catch (error) {
+		// Fork: weak models append stray fields after the closing brace (`{…}, "language": "sql"}`); keep the complete value.
+		const end = /after JSON at position (\d+)/.exec((error as Error).message)?.[1];
+		if (end) { try { return JSON.parse(raw.slice(0, Number(end))) as unknown; } catch { /* fall through */ } }
 		try {
 			return JSON.parse(escapeLatexBackslashes(raw)) as unknown;
 		} catch {
@@ -78,42 +107,71 @@ export function escapeLatexBackslashes(raw: string): string {
 	return out;
 }
 
+/** Heal one value against its schema; the same reference when nothing changed.
+ *  Fork (weak NVIDIA/open models): beyond JSON-encoded scalars this also parses JSON-encoded
+ *  objects, recurses into nested objects/arrays, matches literals case-insensitively, wraps a
+ *  lone item where an array is expected, drops null for optional fields and, where the schema
+ *  forbids extra keys, drops the stray ones (e.g. `language` copied from another tool). */
+function healValue(value: unknown, prop: PropSchema, depth: number): unknown {
+	if (depth > 8) return value;
+	const literals = literalsOf(prop), types = typesOf(prop);
+	if (typeof value === "string") {
+		if (literals.length > 0) {
+			if (literals.includes(value)) return value;
+			const parsed = tryParse(value);
+			if (literals.includes(parsed)) return parsed;
+			const loose = (v: unknown) => String(v).trim().replace(/^["':]+|["':]+$/g, "").toLowerCase();
+			const match = literals.find((l) => typeof l === "string" && loose(l) === loose(value));
+			if (match !== undefined) return match;
+			// The literal members are typed "string" too, so never fall through to "a string is fine".
+			return parsed === null && acceptsNull(prop) ? null : value;
+		}
+		if (types.length === 0 || types.includes("string")) return value;
+		const parsed = tryParse(value);
+		if (parsed !== undefined && fits(parsed, types)) return healValue(parsed, prop, depth + 1);
+		// A lone string where an array of strings is expected.
+		const list = shapeOf(prop, "array");
+		if (list?.items && typesOf(list.items).includes("string")) return [value];
+		return value;
+	}
+	if (Array.isArray(value)) {
+		const list = shapeOf(prop, "array");
+		if (!list?.items) return value;
+		let out: unknown[] | null = null;
+		value.forEach((item, i) => {
+			const next = healValue(item, list.items!, depth + 1);
+			if (next !== item) { out ??= [...value]; out[i] = next; }
+		});
+		return out ?? value;
+	}
+	if (isPlainObject(value)) {
+		const shape = shapeOf(prop, "object");
+		if (!shape?.properties) {
+			// A lone object where an array of objects is expected.
+			const list = shapeOf(prop, "array");
+			return list?.items && shapeOf(list.items, "object") && !types.includes("object") ? [healValue(value, list.items, depth + 1)] : value;
+		}
+		let out: Record<string, unknown> | null = null;
+		const required = new Set(shape.required ?? []);
+		for (const [key, raw] of Object.entries(value)) {
+			const sub = shape.properties[key];
+			if (!sub) {
+				if (shape.additionalProperties === false) { out ??= { ...value }; delete out[key]; }
+				continue;
+			}
+			if (raw === null && !required.has(key) && !acceptsNull(sub)) { out ??= { ...value }; delete out[key]; continue; }
+			const next = healValue(raw, sub, depth + 1);
+			if (next !== raw) { out ??= { ...value }; out[key] = next; }
+		}
+		return out ?? value;
+	}
+	return value;
+}
+
 export function healEncodedArguments(
 	args: unknown,
 	schema: { properties?: Record<string, PropSchema> },
 ): unknown {
-	if (typeof args !== "object" || args === null || Array.isArray(args)) return args;
-	const properties = schema.properties;
-	if (!properties) return args;
-	let healed: Record<string, unknown> | null = null;
-	for (const [key, prop] of Object.entries(properties)) {
-		const raw = (args as Record<string, unknown>)[key];
-		if (typeof raw !== "string") continue;
-		const parsed = tryParse(raw);
-		let fixed: unknown;
-		const literals = literalsOf(prop);
-		if (literals.length > 0) {
-			if (literals.includes(raw)) continue; // already a valid member
-			if (literals.includes(parsed)) fixed = parsed;
-		}
-		// The literal branch does not cover null (Type.Null carries no
-		// const) — a union of literals ∪ null must also accept "null".
-		if (fixed === undefined && acceptsNull(prop) && parsed === null) fixed = null;
-		if (fixed === undefined && prop.type === "boolean" && typeof parsed === "boolean") {
-			fixed = parsed;
-		}
-		if (
-			fixed === undefined &&
-			(prop.type === "number" || prop.type === "integer") &&
-			typeof parsed === "number"
-		) {
-			fixed = parsed;
-		}
-		if (fixed === undefined && prop.type === "array" && Array.isArray(parsed)) fixed = parsed;
-		if (fixed !== undefined) {
-			healed ??= { ...(args as Record<string, unknown>) };
-			healed[key] = fixed;
-		}
-	}
-	return healed ?? args;
+	if (!isPlainObject(args) || !schema.properties) return args;
+	return healValue(args, { type: "object", ...schema } as PropSchema, 0);
 }

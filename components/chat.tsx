@@ -116,6 +116,7 @@ import {
 	malformedQuestionsOf,
 	dismissedAnswer,
 	endsInFailedTurn,
+	retryDrops,
 	findPendingToolCall,
 	phaseAt3,
 	phaseTimeline,
@@ -218,6 +219,9 @@ export function retryFailedResponse(
 	submittedDraft.current = null;
 	void send({ type: "retry" });
 }
+
+/** Provider failures worth one more try without asking (dropped streams, rate limits, overload, timeouts). */
+export const TRANSIENT_PROVIDER_ERROR = /finish_reason|stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|timed? ?out|(429|500|502|503|504)|rate.?limit|too many requests|overloaded|temporarily unavailable|fetch failed|network/i;
 
 /** useLayoutEffect that is silent during SSR (client components still render on the server in Next). */
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -1107,6 +1111,15 @@ export function Chat({
 	// recovers from it. Later compaction requires new input instead.
 	const retryable = !pluginOwnsDock && (status === "ready" || status === "error") && !busy && !compacting && endsInFailedTurn(nativeMessages);
 	const retryFailedTurn = () => retryFailedResponse(send, draftRef);
+	// Fork: free endpoints (NVIDIA) often drop streams, rate-limit or time out. Retry those on their
+	// own, twice in a row at most (the failures pile up at the tail), then leave it to the Retry button.
+	const autoRetry = retryable && !!error && TRANSIENT_PROVIDER_ERROR.test(error.message) && retryDrops(nativeMessages).size <= 2;
+	useEffect(() => {
+		if (!autoRetry) return;
+		const timer = setTimeout(() => retryFailedResponse(send, draftRef), 4000);
+		return () => clearTimeout(timer);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [autoRetry, nativeMessages.length]);
 	const sendAllowed = !pluginOwnsDock && reconciliation === "ready" && !pending && !activeProblem && !compacting && !submissionRunner.occupied;
 	const pendingTextTarget = textTarget();
 	const pendingTextInput = !!pendingTextTarget && !!pluginManager?.hasPendingSubmissionInput(pendingTextTarget);

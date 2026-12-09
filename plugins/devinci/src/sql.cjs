@@ -3,7 +3,7 @@
 // the result with the AI's reference answer run on the same data. Each run is its own process,
 // so a runaway query (an endless recursive CTE) is killed at the time limit.
 const crypto = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { compare } = require('./csharp.cjs');
 
 const DEFAULT_LIMIT_MS = 3000;
@@ -66,6 +66,18 @@ function inChild(job, limitMs, signal) {
   });
 }
 
+/** The pose check (validation is synchronous): run the reference on every test; the first problem, or null. */
+function referenceProblem({ schema, tests, reference, check, timeLimitMs }) {
+  const limit = Math.min(Math.max(Number(timeLimitMs) || DEFAULT_LIMIT_MS, 500), 10000);
+  for (const [index, t] of tests.entries()) {
+    const run = spawnSync(process.execPath, ['-e', SOURCE], { input: JSON.stringify({ schema, data: t.data ?? '', check: check || '', code: reference }), timeout: limit + 300, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true, encoding: 'utf8' });
+    let r; try { r = JSON.parse(run.stdout); } catch { r = { setupError: run.error?.code === 'ETIMEDOUT' ? 'reference timed out' : 'the SQL runner stopped unexpectedly' }; }
+    const error = r.setupError || r.error || (!r.rows ? 'the reference returns no rows and there is no check query' : null);
+    if (error) return `exercise broken, test ${index + 1}: ${error}. Fix the schema, data or reference and pose again.`;
+  }
+  return null;
+}
+
 /** Run `code` and `reference` on every test's data; same result shape as the C# runner. */
 async function runSql({ schema, tests, reference, code, check, ordered, timeLimitMs }, signal) {
   const limit = Math.min(Math.max(Number(timeLimitMs) || DEFAULT_LIMIT_MS, 500), 10000);
@@ -117,7 +129,7 @@ function registerSql(ctx) {
     agents: ['practice'],
     create: () => [{
       name: 'sql_check', label: 'Check SQL exercise',
-      description: 'Test an SQL exercise before posing it with sql_problem: builds an in-memory SQLite database per test (schema + data) and runs your reference answer, returning its rows. Exactly these schema, tests, reference, check and ordered may then be posed. Read the rows: if they are not what the exercise means, fix the data or the reference.',
+      description: 'Optional: preview an SQL exercise before posing it. Builds an in-memory SQLite database per test (schema + data) and runs your reference answer, returning its rows, so you can see whether the data really tells right from wrong queries. sql_problem checks the reference itself, so you may pose directly.',
       parameters: { type: 'object', additionalProperties: false, required: ['schema', 'tests', 'reference'], properties: props },
       async execute(_id, p, signal) {
         const result = await runSql({ ...p, code: p.reference }, signal);
@@ -137,20 +149,21 @@ function registerSql(ctx) {
       description: [
         'Pose an SQL exercise. The learner writes SQL in a large editor; it runs on SQLite on their computer. Each time they press Run, you receive their SQL, any message they typed, and every test result, hidden ones included (SQL errors, wrong rows with the first difference). Reply briefly: what works, what is wrong and a hint, without writing the answer for them. Conclude as usual once everything passes and the statement\'s rules are met.',
         'You design the exercise from the course: queries, joins, grouping, subqueries, data changes, table creation, whatever fits the material and the learner. Concepts, modelling and theory (entity-relationship, normal forms, relational algebra) stay normal questions and problems.',
-        'Before posing, call sql_check with the same schema, tests, reference, check and ordered; this pose is refused until exactly that was checked.',
+        'Posing runs your reference on every test first and refuses a broken exercise (with the error), so there is no need to call sql_check first. Keep the schema and data small: a few tables and a handful of rows per test.',
         'The statement must describe the tables (columns, keys) and what to produce, including column order. SQLite dialect: if the course uses another database, avoid features that differ, or say what to use. modelSolution: the reference in a ```sql block, then a short explanation.',
       ].join('\n'),
     },
     problemSchema: {
       type: 'object', additionalProperties: false, required: ['starter', 'schema', 'tests', 'reference'],
       // shortcut: the reference rides in the payload (the browser could show it to a curious learner); move it server-side if that matters.
-      properties: { starter: { type: 'string', description: 'What the editor shows at first (often empty or a comment).' }, ...props },
+      // language: weak models copy it over from coding_problem; accepted and ignored instead of costing a retry.
+      properties: { starter: { type: 'string', description: 'What the editor shows at first (often empty or a comment).' }, ...props, language: { type: 'string', description: 'Not needed (always SQL).' } },
     },
     submissionSchema: { type: 'string' },
     validateProblem({ input }) {
       const p = input.payload, problems = [];
       if (!p.tests.some((t) => !t.hidden)) problems.push('at least one test must be visible');
-      if (!problems.length && !verified.has(key(p))) problems.push('not checked: call sql_check with this exact schema, tests, reference, check and ordered first');
+      if (!problems.length && !verified.has(key(p))) { const broken = referenceProblem(p); if (broken) problems.push(broken); else verified.add(key(p)); }
       return problems.length ? problems : undefined;
     },
     async processSubmission({ input, submission, signal }) {
@@ -166,4 +179,4 @@ function registerSql(ctx) {
   });
 }
 
-module.exports = { registerSql, runSql };
+module.exports = { registerSql, runSql, referenceProblem };
