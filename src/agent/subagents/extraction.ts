@@ -1,4 +1,7 @@
 import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { PATHS } from "../../../config.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type, type Static, type TSchema } from "typebox";
@@ -512,7 +515,7 @@ function runExtractor(
 		parameters: sessionFindingsSchema,
 		fill: fillFindings,
 		validate: (value) => validateSessionAnchors(value, batchIds) ?? validateFindingsChains(value, existingIds),
-		systemPrompt: EXTRACTOR_INSTRUCTIONS,
+		systemPrompt: EXTRACTOR_INSTRUCTIONS + languageLine(),
 		prompt,
 		engine,
 		signal,
@@ -520,6 +523,18 @@ function runExtractor(
 		neverSubmitted: "the extractor never submitted findings",
 		prepareArguments: healStringifiedArrays,
 	}).then(asSessionFindings);
+}
+
+// Fork: node names and statements follow the De Vinci "AI language" setting, whatever the source's language.
+function languageLine(): string {
+	try {
+		const st = JSON.parse(fs.readFileSync(path.join(/* turbopackIgnore: true */ PATHS.data, "core-plugin-data", "devinci", "state.json"), "utf8"));
+		const code = st.school === false ? null : st.aiLanguage && st.aiLanguage !== "auto" ? st.aiLanguage : st.language;
+		const name = ({ en: "English", fr: "French" } as Record<string, string>)[code];
+		return name ? `
+
+Write every name and statement in ${name}, whatever the language of the source.` : "";
+	} catch { return ""; }
 }
 
 /** The extractor over ONE source of raw personal notes (the format-agnostic
@@ -543,7 +558,7 @@ function runNotesExtractor(
 		parameters: findingsSchema,
 		fill: fillNotesFindings,
 		validate: (value) => validateFindingsChains(value, existingIds),
-		systemPrompt: NOTES_EXTRACTOR_INSTRUCTIONS,
+		systemPrompt: NOTES_EXTRACTOR_INSTRUCTIONS + languageLine(),
 		prompt,
 		engine,
 		signal,

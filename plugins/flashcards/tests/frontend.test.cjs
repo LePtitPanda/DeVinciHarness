@@ -48,6 +48,13 @@ function settingsRow(h, key) {
 const picker = (h, kind) => h.handles.findLast(handle => handle.kind === kind && !handle.disposed);
 const savedSettings = h => h.calls.filter(([operation]) => operation === 'save-settings');
 const fileButtonLabel = 'Generate from file…';
+// Opens the graph picker, ticks the first group and asks to generate.
+async function pickAndGenerate(h) {
+  click(h, 'Generate from graph…'); await flush();
+  const picker = document.querySelector('[role=dialog]'), head = picker.querySelector('details summary input');
+  head.checked = true; head.dispatchEvent(new document.defaultView.Event('change'));
+  click(h, 'Generate', picker); await flush();
+}
 const buttonNamed = (root, label) => [...root.querySelectorAll('button')].find(button => (button.getAttribute('aria-label') || button.textContent) === label);
 function fileInput(h) { const input = h.app.querySelector('input[type=file]'); assert.ok(input, 'library owns a file chooser'); return input; }
 function chooseFiles(h, files) {
@@ -216,7 +223,7 @@ test('native library, host placements, explicit preflight and no navigation canc
     assert.deepEqual(row(h, 'deck:d1').cells, { propositions: '1', due: '1', new: '0 / 20' });
     assert.ok(h.app.textContent.includes('Notes'));
     assert.equal(h.markdowns.length, 0, 'collapsed library mounts no card content');
-    click(h, 'Pick nodes'); click(h, 'Generate'); await flush();
+    await pickAndGenerate(h);
     assert.equal(h.calls.filter(([op]) => op === 'start-generation').length, 0);
     const confirmation = document.querySelector('[role=dialog]');
     const summary = confirmation.querySelector('.fc-muted');
@@ -237,7 +244,7 @@ test('deck panel groups search, Create deck, selection and tree separately from 
   try {
     const toolbar = h.app.querySelector('.fc-toolbar'), panel = h.app.querySelector('section.fc-deck-panel');
     assert.ok(panel);
-    assert.deepEqual([...toolbar.querySelectorAll('button')].map(button => button.textContent).sort(), ['Pick nodes', 'Generate', fileButtonLabel].sort());
+    assert.deepEqual([...toolbar.querySelectorAll('button')].map(button => button.textContent).sort(), ['Generate from graph…', fileButtonLabel].sort());
     assert.equal(toolbar.querySelector('input[type=search]'), null);
     const deckToolbar = panel.querySelector('.fc-deck-toolbar'); assert.ok(deckToolbar);
     assert.equal(deckToolbar.querySelector('input[type=search]'), h.app.querySelector('input[type=search]'));
@@ -252,7 +259,7 @@ test('file chooser is independent of graph selection, single-file unrestricted a
   const h = await setup();
   try {
     const button = buttonNamed(h.app, fileButtonLabel); assert.ok(button); assert.equal(button.disabled, false);
-    assert.equal(buttonNamed(h.app, 'Generate').disabled, true);
+    assert.equal(buttonNamed(h.app, 'Generate from graph…').disabled, false);
     const input = fileInput(h); assert.ok(input.hidden || input.closest('[hidden]'));
     assert.equal(input.hasAttribute('multiple'), false); assert.equal(input.getAttribute('accept') || '', '');
     let openings = 0; input.addEventListener('click', () => openings++);
@@ -269,7 +276,7 @@ test('older hosts disable file conversion with an update hint but keep graph gen
   try {
     const fileButton = buttonNamed(h.app, fileButtonLabel); assert.ok(fileButton); assert.ok(fileButton.disabled);
     assert.match(`${fileButton.title} ${h.app.textContent}`, /update LearnHarness/i);
-    click(h, 'Pick nodes'); click(h, 'Generate'); await flush();
+    await pickAndGenerate(h);
     assert.equal(operationCalls(h, 'preflight').length, 1); assert.equal(operationCalls(h, 'preflight-file').length, 0);
     click(h, 'Cancel', document.querySelector('[role=dialog]'));
     click(h, 'Review', rowNode(h, 'deck:d1')); await flush();
@@ -283,11 +290,11 @@ test('file loading disables both generation routes through refreshes, then recov
     const file = uploadedFile(); chooseFiles(h, [file]); await flush();
     assert.equal(h.conversions.length, 1); assert.equal(h.conversions[0].file, file);
     assert.ok(h.conversions[0].signal instanceof AbortSignal); assert.equal(h.conversions[0].signal.aborted, false);
-    click(h, 'Pick nodes'); h.notify(); await flush();
-    assert.ok(buttonNamed(h.app, fileButtonLabel).disabled); assert.ok(buttonNamed(h.app, 'Generate').disabled);
+    h.notify(); await flush();
+    assert.ok(buttonNamed(h.app, fileButtonLabel).disabled); assert.ok(buttonNamed(h.app, 'Generate from graph…').disabled);
     wait.reject(new Error('This document format is not supported')); await flush();
     assert.ok(h.app.querySelector('[role=alert]').textContent.includes('This document format is not supported'));
-    assert.equal(buttonNamed(h.app, fileButtonLabel).disabled, false); assert.equal(buttonNamed(h.app, 'Generate').disabled, false);
+    assert.equal(buttonNamed(h.app, fileButtonLabel).disabled, false); assert.equal(buttonNamed(h.app, 'Generate from graph…').disabled, false);
     assert.equal(operationCalls(h, 'preflight-file').length, 0); assert.equal(operationCalls(h, 'start-generation').length, 0);
     assert.equal(document.querySelector('[role=dialog]'), null);
   } finally { h.dispose(); }
@@ -1332,7 +1339,7 @@ test('search keeps native hierarchy and disables ordering through menu items', a
 
 test('activation reports missing public host capabilities clearly', async () => {
   const { activate } = await import(moduleUrl);
-  const methods = ['mountMarkdown', 'mountKnowledgePicker', 'mountTree', 'openSurface', 'openMenu'];
+  const methods = ['mountMarkdown', 'mountTree', 'openSurface', 'openMenu'];
   for (const missing of methods) {
     const ui = Object.fromEntries(methods.filter(method => method !== missing).map(method => [method, () => {}]));
     assert.throws(() => activate({ ui }), error => error instanceof Error && !(error instanceof TypeError) && error.message.includes(missing) && error.message.includes('update LearnHarness'));

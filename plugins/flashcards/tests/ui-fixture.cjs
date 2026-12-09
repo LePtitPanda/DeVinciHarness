@@ -76,6 +76,7 @@ function fixture(document) {
       if (overrides[operation]) return overrides[operation](input);
       if (operation === 'get-state' || operation === 'resume-results') return clone(state);
       if (operation === 'get-catalog') return clone(catalog);
+      if (operation === 'courses') return [{ id: 'g1', label: 'Group one', propositions: [{ id: 'p1', name: 'Fact one', cues: 1 }] }];
       if (operation === 'preflight') return { id: 'pf', propositionCount: input.propositionIds.length, chunkCount: 1, estimatedTokens: 123, modelLabel: 'Test model' };
       if (operation === 'preflight-file' || operation === 'preflight-file-retry') {
         filePreflight = { id: operation === 'preflight-file' ? 'pf-file' : 'pf-file-retry', kind: 'file', name: input.name || state.batch.name, chunkCount: 1, estimatedTokens: 321, modelLabel: 'Test file model' };

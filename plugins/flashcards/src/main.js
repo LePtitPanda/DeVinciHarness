@@ -36,7 +36,7 @@ function parseSteps(text) {
 }
 
 export function activate(ctx) {
-  for (const capability of ['mountMarkdown', 'mountKnowledgePicker', 'mountTree', 'openSurface', 'openMenu']) {
+  for (const capability of ['mountMarkdown', 'mountTree', 'openSurface', 'openMenu']) {
     if (typeof ctx.ui?.[capability] !== 'function') throw new Error(`Flashcards requires a newer LearnHarness host with ctx.ui.${capability}. Please update LearnHarness.`);
   }
   let snapshot = null, refreshing = null, refreshAgain = false;
@@ -115,39 +115,80 @@ export function activate(ctx) {
       });
     } catch (error) { if (!signal.aborted) showError(message(error)); }
   }
-  // De Vinci: pick a course (its graph group), keep every notion or untick some, generate into a deck named after the course.
-  async function generateFromCourse(signal, showError) {
-    const courses = await ctx.call('courses');
+  // Notions grouped like the graph's own groups; tick whole groups or single notions.
+  async function generateFromGraph(signal, showError) {
+    const groups = await ctx.call('courses');
     if (signal.aborted) return;
-    if (!courses.length) { showError('No course in your graph yet. Import course files or study a course first.'); return; }
-    dialog('Generate from course', signal, ({ root, actions, signal: ds, run, close }) => {
-      const wrapper = el('label', 'fc-field'), select = el('select', 'fc-input');
-      for (const c of courses) select.append(new Option(`${c.label} (${c.propositions.length})`, c.id));
-      wrapper.append(el('span', 'fc-label', 'Course'), select);
-      const allLabel = el('label', 'fc-check'), all = el('input'); all.type = 'checkbox'; all.checked = true;
-      allLabel.append(all, document.createTextNode('Everything in this course'));
-      const list = el('div', 'fc-course-list'), count = el('p', 'fc-muted');
-      let boxes = [];
-      const sync = () => { const n = boxes.filter(b => b.input.checked).length; all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; count.textContent = `${n} of ${boxes.length} notions selected`; };
-      const render = () => {
-        const course = courses.find(c => c.id === select.value);
-        list.replaceChildren();
-        boxes = course.propositions.map(p => {
-          const label = el('label', 'fc-check'), input = el('input'); input.type = 'checkbox'; input.checked = true;
+    if (!groups.length) { showError('Your graph has no notions yet. Study a little or import course files first.'); return; }
+    dialog('Generate from graph', signal, ({ root, actions, signal: ds, run, close }) => {
+      const list = el('div', 'fc-course-list'), count = el('p', 'fc-muted'), boxes = [], heads = [];
+      const sync = () => {
+        for (const h of heads) { const n = h.boxes.filter(b => b.input.checked).length; h.input.checked = n === h.boxes.length; h.input.indeterminate = n > 0 && n < h.boxes.length; }
+        count.textContent = `${boxes.filter(b => b.input.checked).length} notions selected`;
+      };
+      for (const g of groups) {
+        const details = el('details', 'fc-group'), summary = el('summary'), head = el('input'); head.type = 'checkbox';
+        summary.append(head, document.createTextNode(` ${g.label} (${g.propositions.length})`)); details.append(summary);
+        const own = g.propositions.map(p => {
+          const label = el('label', 'fc-check'), input = el('input'); input.type = 'checkbox';
           input.addEventListener('change', sync, { signal: ds });
           label.append(input, document.createTextNode(p.cues ? `${p.name} · ${p.cues} card${p.cues === 1 ? '' : 's'}` : p.name));
-          list.append(label); return { id: p.id, input };
+          details.append(label); const box = { id: p.id, group: g, input }; boxes.push(box); return box;
         });
-        sync();
-      };
-      all.addEventListener('change', () => { for (const b of boxes) b.input.checked = all.checked; sync(); }, { signal: ds });
-      select.addEventListener('change', render, { signal: ds });
-      root.append(wrapper, allLabel, list, count); render();
+        head.addEventListener('click', event => event.stopPropagation(), { signal: ds });
+        head.addEventListener('change', () => { for (const b of own) b.input.checked = head.checked; sync(); }, { signal: ds });
+        heads.push({ input: head, boxes: own }); list.append(details);
+      }
+      root.append(list, count); sync();
       button(actions, 'Generate', run(async () => {
-        const course = courses.find(c => c.id === select.value), ids = boxes.filter(b => b.input.checked).map(b => b.id);
+        const picked = boxes.filter(b => b.input.checked), ids = [...new Set(picked.map(b => b.id))];
         if (!ids.length) throw new Error('Choose at least one notion.');
-        close(); await confirmGeneration(ids, signal, showError, { id: course.id, label: course.label });
+        const only = new Set(picked.map(b => b.group)).size === 1 ? picked[0].group : null;
+        close(); await confirmGeneration(ids, signal, showError, only && only.id !== 'other' ? { id: only.id, label: only.label } : undefined);
       }), ds, { variant: 'default' });
+    });
+  }
+  const devinciCall = async (operation, input) => {
+    const res = await fetch('/api/plugins/devinci/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operation, input }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || body.message || `De Vinci request failed (${res.status}).`);
+    return body.result;
+  };
+  // De Vinci: a course that has an exam, its topics read by the AI from the Moodle files (not the graph), then cards from the ticked topics.
+  async function generateFromCourse(signal, showError, onStarted) {
+    const courses = await devinciCall('exam-courses');
+    if (signal.aborted) return;
+    if (!courses.length) { showError('No exams in your timetable yet. Add your iCal link on the De Vinci page.'); return; }
+    dialog('Generate from course', signal, ({ root, actions, signal: ds, run, close }) => {
+      const wrapper = el('label', 'fc-field'), select = el('select', 'fc-input');
+      for (const c of courses) select.append(new Option(`${c.title} · ${c.next ? `exam ${c.next}` : `last exam ${c.last}`}`, c.code));
+      wrapper.append(el('span', 'fc-label', 'Course'), select);
+      const list = el('div', 'fc-course-list'), status = el('p', 'fc-muted');
+      status.setAttribute('role', 'status');
+      let topics = null, boxes = [], generate;
+      const reset = () => { topics = null; boxes = []; list.replaceChildren(); status.textContent = ''; generate.update({ disabled: true }); };
+      select.addEventListener('change', reset, { signal: ds });
+      root.append(wrapper, list, status);
+      button(actions, 'Find topics', run(async () => {
+        const course = courses.find(c => c.code === select.value);
+        reset(); status.textContent = 'Reading the course files… this can take a minute.';
+        const result = await devinciCall('course-topics', { code: course.code, title: course.title });
+        if (ds.aborted || select.value !== course.code) return;
+        topics = result.topics; status.textContent = `${topics.length} topics found in ${result.course}. Untick what you do not want.`;
+        boxes = topics.map(t => {
+          const label = el('label', 'fc-check'), input = el('input'); input.type = 'checkbox'; input.checked = true;
+          label.append(input, document.createTextNode(t.name)); list.append(label); return { topic: t, input };
+        });
+        generate.update({ disabled: false });
+      }), ds);
+      generate = button(actions, 'Generate', run(async () => {
+        const course = courses.find(c => c.code === select.value), picked = boxes.filter(b => b.input.checked).map(b => b.topic);
+        if (!picked.length) throw new Error('Choose at least one topic.');
+        const preflight = await ctx.call('preflight-file', { name: course.title, markdown: picked.map(t => `## ${t.name}\n\n${t.notes}`).join('\n\n') });
+        if (ds.aborted) return;
+        if (preflight.existingSourceId) throw new Error('A deck from exactly these topics already exists.');
+        close(); confirmFileGeneration(preflight, [], signal, onStarted);
+      }), ds, { variant: 'default', disabled: true });
     });
   }
   function confirmFileGeneration(preflight, notices, signal, onStarted) {
@@ -269,26 +310,22 @@ export function activate(ctx) {
     const guarded = action => async () => { try { await action(); } catch (cause) { showError(message(cause)); } };
     const review = createReviewController({ ctx, signal, button, markdown, onRated: () => { void refresh(); } });
     const practice = scope => review.openPractice(buildPracticeCards(snapshot, scope));
-    const pickerSlot = el('div', 'fc-picker'), fileInput = el('input'), fileStatus = el('p', 'fc-muted fc-file-status');
+    const fileInput = el('input'), fileStatus = el('p', 'fc-muted fc-file-status');
     const canConvertFiles = typeof ctx.documents?.toMarkdown === 'function';
     fileInput.type = 'file'; fileInput.multiple = false; fileInput.hidden = true; fileInput.setAttribute('aria-label', 'Choose a file for flashcards');
     fileStatus.setAttribute('role', 'status');
-    let generationIds = [], generationButton, fileButton, filePreparing = false, cleanupMessage = null;
+    let generationButton, fileButton, filePreparing = false, cleanupMessage = null;
     function updateGenerationButtons() {
       const busy = filePreparing || !!activeBatch(snapshot?.batch);
-      generationButton?.update({ disabled: !generationIds.length || busy });
+      generationButton?.update({ disabled: busy });
       fileButton?.update({ disabled: !canConvertFiles || busy });
     }
-    const picker = widget(ctx.ui.mountKnowledgePicker(pickerSlot, { value: generationIds, onChange: ids => {
-      generationIds = [...ids]; picker.update({ value: generationIds }); updateGenerationButtons();
-    } }, { signal }), signal);
-    toolbar.append(pickerSlot);
-    generationButton = button(toolbar, 'Generate', () => confirmGeneration(generationIds, signal, showError), signal, { disabled: true, variant: 'default' });
-    // Only with De Vinci set up and course groups in the graph.
-    void ctx.call('courses').then(list => {
-      if (signal.aborted || !list.length) return;
+    generationButton = button(toolbar, 'Generate from graph…', () => generateFromGraph(signal, showError), signal, { variant: 'default' });
+    // Only with De Vinci set up (it has the timetable and the Moodle files).
+    void devinciCall('status').then(st => {
+      if (signal.aborted || !st?.school) return;
       const slot = el('span'); toolbar.insertBefore(slot, fileInput);
-      button(slot, 'Generate from course…', () => generateFromCourse(signal, showError), signal);
+      button(slot, 'Generate from course…', () => generateFromCourse(signal, showError, state => revealDeck(state.batch?.deckId)), signal);
     }).catch(() => {});
     fileButton = button(toolbar, 'Generate from file…', () => fileInput.click(), signal, { disabled: !canConvertFiles, title: canConvertFiles ? undefined : 'Update LearnHarness to generate flashcards from files.' });
     toolbar.append(fileInput);

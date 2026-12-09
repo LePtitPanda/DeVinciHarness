@@ -373,12 +373,15 @@ function activate(ctx) {
     }); return view();
   });
   register('courses', () => {
-    if (!devinci()) return [];
-    const g = graphNow(), nodes = new Map(g.propositions.map(p => [p.id, p])), s = store.get();
-    return (g.clusters ?? []).filter(c => c.label && /^(dir|topic):/.test(c.id)).map(c => ({
-      id: c.id, label: c.label,
-      propositions: c.members.filter(id => nodes.has(id)).map(id => ({ id, name: nodes.get(id).name, cues: (s.propositions[id]?.cues ?? []).filter(x => !x.deleted).length })),
-    })).filter(c => c.propositions.length).sort((a, b) => a.label.localeCompare(b.label));
+    // The graph's own groups (same labels as the graph view), notions sorted by name; ungrouped ones go to "Other".
+    const g = graphNow(), nodes = new Map(g.propositions.map(p => [p.id, p])), s = store.get(), grouped = new Set();
+    const item = id => ({ id, name: nodes.get(id).name, cues: (s.propositions[id]?.cues ?? []).filter(x => !x.deleted).length });
+    const groups = (g.clusters ?? []).filter(c => c.label).map(c => {
+      const ids = c.members.filter(id => nodes.has(id)); ids.forEach(id => grouped.add(id));
+      return { id: c.id, label: c.label, propositions: ids.map(item).sort((a, b) => a.name.localeCompare(b.name)) };
+    }).filter(c => c.propositions.length).sort((a, b) => a.label.localeCompare(b.label));
+    const rest = g.propositions.filter(p => !grouped.has(p.id)).map(p => item(p.id)).sort((a, b) => a.name.localeCompare(b.name));
+    return rest.length ? [...groups, { id: 'other', label: 'Other', propositions: rest }] : groups;
   });
   register('preflight', async ({ propositionIds, course }) => {
     if (!Array.isArray(propositionIds) || propositionIds.some(id => typeof id !== 'string')) fail('Select proposition IDs.');

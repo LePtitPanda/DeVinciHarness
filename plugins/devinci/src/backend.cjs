@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { createMoodle } = require('./moodle.cjs');
 const { otherGroup } = require('./groups.cjs');
-const { findMaterial, formatPicks } = require('./finder.cjs');
+const { findMaterial, formatPicks, parseJson } = require('./finder.cjs');
 const ics = require('./ics.cjs');
 const { registerCsharp } = require('./csharp.cjs');
 const { registerSql } = require('./sql.cjs');
@@ -93,14 +93,14 @@ function activate(ctx) {
   const moodle = createMoodle({ getToken });
 
   // The search step runs on the cheap model slot (falls back to the strong slot).
-  async function askCheap(prompt, signal) {
+  async function askCheap(prompt, signal, maxTokens = 1200, systemPrompt = 'You select study files for a student. Reply with JSON only.') {
     const catalog = await ctx.inference.catalog();
     const pin = catalog.slots?.cheap ?? catalog.slots?.strong;
     if (!pin) throw new Error('No model is configured for the search step.');
     const message = await ctx.inference.complete({
       model: { ...pin.model, ...(pin.thinkingLevel ? { thinkingLevel: pin.thinkingLevel } : {}) },
-      purpose: 'user', signal, options: { maxTokens: 1200 },
-      context: { systemPrompt: 'You select study files for a student. Reply with JSON only.', messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] },
+      purpose: 'user', signal, options: { maxTokens },
+      context: { systemPrompt, messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] },
     });
     if (message.stopReason === 'error' || message.stopReason === 'aborted') throw new Error(message.errorMessage || 'The search model failed.');
     return message.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
@@ -355,6 +355,57 @@ function activate(ctx) {
       classes: ics.between(all, now, `${ics.localStamp(new Date(Date.now() + 86400e3)).slice(0, 10)}T23:59`).filter((e) => !e.exam && e.type !== 'NR').map(pick),
       deadlines, hiddenDeadlines, deadlineError, group: group || '',
     };
+  });
+  // Flashcards "Generate from course": courses that have (or had) an exam; the rest are mostly noise.
+  ctx.handle('exam-courses', async () => {
+    const now = ics.localStamp(), byCode = new Map();
+    for (const e of (await schedule()).filter((e) => e.exam)) {
+      const code = /^\[([^\]]+)\]/.exec(e.summary || '')?.[1] || e.title;
+      const c = byCode.get(code) ?? { code, title: e.title, next: null, last: null };
+      if (e.start >= now) c.next ??= e.start.slice(0, 10); else c.last = e.start.slice(0, 10);
+      byCode.set(code, c);
+    }
+    // Upcoming exams first (soonest first), then past ones (most recent first).
+    return [...byCode.values()].sort((a, b) => (a.next && b.next ? a.next.localeCompare(b.next) : a.next ? -1 : b.next ? 1 : (b.last || '').localeCompare(a.last || '')));
+  });
+  // The course's main topics, read by the cheap model from its Moodle files, each with notes to make cards from.
+  const topicCache = new Map();
+  ctx.handle('course-topics', async (input) => {
+    const code = String(input?.code ?? ''), title = String(input?.title ?? '');
+    if (topicCache.has(code)) return topicCache.get(code);
+    if (!(await getToken())) throw new Error('Connect De Vinci Learning (Moodle) on the De Vinci page first.');
+    const courses = await moodle.courses(), norm = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    let course = courses.find((c) => code && (c.short.includes(code) || c.name.includes(code))) ?? courses.find((c) => title && norm(c.name).includes(norm(title)));
+    if (!course) {
+      const pick = parseJson(await askCheap(`Which Moodle course is "${title}" (${code})? Answer {"id": <id>} or {"id": null}.\n${courses.map((c) => `${c.id}: ${c.name} (${c.short})`).join('\n')}`));
+      course = courses.find((c) => c.id === Number(pick.id));
+    }
+    if (!course) throw new Error(`No Moodle course found for ${title}.`);
+    const files = [];
+    for (const section of await moodle.contents(course.id)) for (const m of section.modules || []) for (const f of (m.contents || []).filter((x) => x.type === 'file' && /\.(pdf|txt|md)$/i.test(x.filename))) files.push({ label: `${section.name} › ${m.name} › ${f.filename}`, url: f.fileurl });
+    if (!files.length) throw new Error(`${course.name} has no readable files on Moodle.`);
+    let chosen = files;
+    if (files.length > 6) {
+      const picked = parseJson(await askCheap(`Course: ${course.name}. Pick the files (at most 6) that best cover the whole course content: lecture notes, slides, chapter handouts. Avoid corrections and admin documents.\n${files.map((f, i) => `${i}: ${f.label}`).join('\n')}\nAnswer {"picks":[indexes]}.`));
+      chosen = (picked.picks || []).map(Number).map((i) => files[i]).filter(Boolean).slice(0, 6);
+      if (!chosen.length) chosen = files.slice(0, 6);
+    }
+    let material = '';
+    for (const f of chosen) {
+      const { content } = await courseText(f.url).catch(() => ({ content: null }));
+      if (content) material += `\n\n=== ${f.label} ===\n${content.slice(0, 30000)}`;
+      if (material.length > 120000) break;
+    }
+    if (!material) throw new Error('Could not read the course files.');
+    const language = { en: 'English', fr: 'French' }[aiLanguage(readState())] || 'English';
+    const answer = parseJson(await askCheap(
+      `Course: ${course.name}.\nList the main topics of this course a student must know (8 to 20, in course order). For each, a short name like a section title and notes: the key definitions, theorems, formulas, methods and one typical example, as Markdown (LaTeX math allowed), faithful to the material below. Write names and notes in ${language}.\nAnswer {"topics":[{"name":"...","notes":"..."}]}.\n${material.slice(0, 120000)}`,
+      undefined, 12000, 'You outline course material for a student. Reply with JSON only.'));
+    const topics = (answer.topics || []).filter((t) => t && t.name && t.notes).map((t) => ({ name: String(t.name).slice(0, 120), notes: String(t.notes) }));
+    if (!topics.length) throw new Error('The model found no topics in this course.');
+    const result = { course: course.name, topics };
+    topicCache.set(code, result);
+    return result;
   });
   // Bytes for the library import, only for files the agent actually read.
   ctx.handle('file-bytes', async (input) => {
