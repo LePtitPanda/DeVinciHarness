@@ -32,3 +32,11 @@ it("well-formed arguments keep their reference", () => {
 	const args = { mode: "apply", tags: ["a"], payload: { schema: "", tests: [{ data: "" }] } };
 	assert.equal(healEncodedArguments(args, schema), args);
 });
+
+it("code inside a JSON-encoded payload keeps its own quotes; raw newlines and a trailing stray field are fixed", () => {
+	const program = 'Console.WriteLine($"Prix: {p}");';
+	const payload = `{"program": "${program}", "tests": [{"data": "a\nb"}]}, "language": "csharp"}`;
+	const healed = healEncodedArguments({ payload }, { properties: { payload: { type: "object", properties: { program: { type: "string" }, tests: { type: "array", items: { type: "object", properties: { data: { type: "string" } } } } } } } }) as { payload: { program: string; tests: { data: string }[] } };
+	assert.equal(healed.payload.program, program);
+	assert.equal(healed.payload.tests[0]!.data, "a\nb");
+});

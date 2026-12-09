@@ -26,6 +26,7 @@ const INSTRUCTIONS = `The learner is an ESILV (De Vinci, Paris) engineering stud
 If a topic builds on earlier courses (for example a previous semester's prerequisite), you may also look in those Moodle courses (school_courses lists past ones too) and in LeoData, to understand the prerequisites, not to add exercises from them.
 Scope and methods, for any session about a school course or exam (these rules come before any general rule to start posing right away):
 - Before the first question or problem, find the scope: read the course announcements and the course's Moodle sections (chapters, TDs) up to the exam date, and open the course file(s) you will work from. A course or topic name alone is not material: never pose exercises from your general knowledge of the topic.
+- Read sparingly: every file you open stays in the conversation and slows every later reply. Before the first question or problem, open at most 3 files, the ones the scope needs most (for example the latest TDs, the exam instructions, one past exam), never every chapter. Open another file later only when a problem needs it.
 - In your opening note, say in one line what the session covers and where that comes from. Every exercise stays inside that scope.
 - Use the course's own methods, theorems, definitions and notation, as they appear in its files and TDs. Do not switch to another method or theorem, even a standard one from the same chapter, unless the learner asks; if you mention one, say it is not the course's method.
 - Past exams: before using a problem from a previous year, check that its chapter is in this year's scope. Skip it otherwise, and say why in one line.
@@ -149,6 +150,21 @@ function activate(ctx) {
 
   const pdfHint = (file) => (file && /\.pdf$/i.test(file) ? `\n(Local PDF: ${file} — if formulas below look garbled, call the pdf tool with this path and a precise question.)` : '');
 
+  // Weak models retry LeoData when it is not connected, or pass a path ("ESILV/Année 2") as the id.
+  const leoFailure = (e) => text(/not signed in/i.test(e.message)
+    ? 'LeoData is not connected, so past exams are unavailable in this session. Do not call LeoData tools again; continue with the Moodle course material.'
+    : `LeoData error: ${e.message}`);
+  async function leoDir(folderId) {
+    if (!folderId || /^[A-Za-z0-9]{1,64}$/.test(folderId)) return desktop('leo-get', { kind: 'dir', id: folderId || 'root' });
+    let d = await desktop('leo-get', { kind: 'dir', id: 'root' });
+    for (const name of folderId.split('/').map((x) => x.trim().toLowerCase()).filter(Boolean)) {
+      const next = (d.children?.directories || []).find((x) => x.name.toLowerCase() === name) ?? (d.children?.directories || []).find((x) => x.name.toLowerCase().startsWith(name));
+      if (!next) throw new Error(`No folder named "${name}" there; use the folder ids listed.`);
+      d = await desktop('leo-get', { kind: 'dir', id: next._id });
+    }
+    return d;
+  }
+
   // ── agent tools ──
   const tools = () => [
     {
@@ -239,7 +255,8 @@ function activate(ctx) {
       description: "List a LeoData folder (previous years' exams and documents). Omit folderId for the top level; for 2nd-year ESILV go ESILV, then Année 2. Returns folder and file ids.",
       parameters: schema({ folderId: { type: 'string' } }),
       async execute(_id, p = {}) {
-        const d = await desktop('leo-get', { kind: 'dir', id: p.folderId || 'root' });
+        let d;
+        try { d = await leoDir(p.folderId); } catch (e) { return leoFailure(e); }
         const dirs = (d.children?.directories || []).map((x) => `[folder] ${x.name}  id: ${x._id}`);
         const files = (d.children?.files || []).map((x) => `[${x.type || 'file'}] ${x.name}  id: ${x._id}`);
         return text([...dirs, ...files].join('\n') || 'Empty folder.');
@@ -254,7 +271,9 @@ function activate(ctx) {
         const cache = path.join(dir, 'files', `leo-${p.fileId}.txt`), leoPdf = path.join(dir, 'files', `leo-${p.fileId}.pdf`);
         let content = fs.existsSync(cache) ? fs.readFileSync(cache, 'utf8') : null;
         if (content === null) {
-          const bytes = Buffer.from((await desktop('leo-get', { kind: 'file', id: p.fileId })).base64, 'base64');
+          let got;
+          try { got = await desktop('leo-get', { kind: 'file', id: p.fileId }); } catch (e) { return leoFailure(e); }
+          const bytes = Buffer.from(got.base64, 'base64');
           fs.writeFileSync(leoPdf, bytes);
           content = await extractText(bytes, 'file.pdf');
           if (content === null) return text('This LeoData file is not a PDF.');

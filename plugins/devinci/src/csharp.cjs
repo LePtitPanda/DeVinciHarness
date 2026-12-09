@@ -12,6 +12,12 @@ const DEFAULT_LIMIT_MS = 3000;
 const MAX_LIMIT_MS = 10000;
 const ENV = { ...process.env, DOTNET_NOLOGO: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1' };
 
+const INIT_CS = [
+  'static class DeVinciHarnessConsole', '{', '    [System.Runtime.CompilerServices.ModuleInitializer]', '    internal static void Init()', '    {',
+  '        try { System.Console.OutputEncoding = new System.Text.UTF8Encoding(false); } catch { }',
+  '        try { System.Console.InputEncoding = new System.Text.UTF8Encoding(false); } catch { }',
+  '    }', '}', '',
+].join('\n');
 const lf = (s) => String(s).replace(/\r\n?/g, '\n');
 
 /** Line-by-line comparison that ignores line endings and trailing spaces/blank lines. */
@@ -106,6 +112,9 @@ function createCsharp(dataDirectory) {
     const csproj = `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net${major}.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable><AssemblyName>Exercise</AssemblyName><InvariantGlobalization>true</InvariantGlobalization><UseAppHost>false</UseAppHost><SatelliteResourceLanguages>en</SatelliteResourceLanguages><NoWarn>$(NoWarn);CS0168;CS0219;CS0414;CS8981</NoWarn></PropertyGroup></Project>\n`;
     const file = path.join(dir, 'Exercise.csproj');
     if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== csproj) fs.writeFileSync(file, csproj);
+    // Windows writes redirected console output in the OEM code page (é → �): UTF-8 both ways, before Main.
+    const init = path.join(dir, 'Init.cs');
+    if (!fs.existsSync(init) || fs.readFileSync(init, 'utf8') !== INIT_CS) fs.writeFileSync(init, INIT_CS);
     return dir;
   };
 
@@ -121,7 +130,7 @@ function createCsharp(dataDirectory) {
       if (signal?.aborted) return { aborted: true };
       if (build.code !== 0) {
         const errors = parseErrors(build.out + build.err, a);
-        return { compile: { ok: false, errors, raw: errors.length ? undefined : (build.out + build.err).trim().slice(-2000) } };
+        return { compile: { ok: false, errors, ...(errors.length ? {} : { raw: (build.out + build.err).trim().slice(-2000) }) } };
       }
       const dll = path.join(dir, 'bin', 'Release', `net${major}.0`, 'Exercise.dll');
       const limit = Math.min(Math.max(Number(timeLimitMs) || DEFAULT_LIMIT_MS, 500), MAX_LIMIT_MS);

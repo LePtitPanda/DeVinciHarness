@@ -83,9 +83,34 @@ function tryParse(raw: string): unknown {
 		try {
 			return JSON.parse(escapeLatexBackslashes(raw)) as unknown;
 		} catch {
-			return undefined;
+			return repairInnerQuotes(raw);
 		}
 	}
+}
+
+/** Fork: a JSON-encoded object holding code often leaves a quote of the code unescaped
+ *  (`Console.WriteLine($"Prix…")`) or keeps raw newlines/tabs. Where the parser stops right
+ *  after a string that ended too early, that closing quote was the code's own: escape it and
+ *  parse again; raw control characters become escapes. undefined when it still fails. */
+function repairInnerQuotes(raw: string): unknown {
+	let s = raw;
+	for (let attempt = 0; attempt < 200; attempt++) {
+		try { return JSON.parse(s) as unknown; } catch (error) {
+			const message = (error as Error).message;
+			const at = Number(/position (\d+)/.exec(message)?.[1] ?? -1);
+			if (at < 0) return undefined;
+			if (/after JSON at position/.test(message)) { s = s.slice(0, at); continue; }
+			if (/control character/i.test(message)) {
+				s = s.slice(0, at) + ({ "\n": "\\n", "\r": "\\r", "\t": "\\t" }[s[at]!] ?? " ") + s.slice(at + 1);
+				continue;
+			}
+			if (!/Expected ',' or '?[}\]]'? after|Expected ':' after/.test(message)) return undefined;
+			const quote = s.lastIndexOf("\"", at - 1);
+			if (quote <= 0) return undefined;
+			s = `${s.slice(0, quote)}\\${s.slice(quote)}`;
+		}
+	}
+	return undefined;
 }
 
 /** Fork: models often JSON-encode an array whose strings hold LaTeX (`$\infty$`,
