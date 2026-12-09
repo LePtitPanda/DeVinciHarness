@@ -29,6 +29,9 @@ Scope and methods, for any session about a school course or exam (these rules co
 - In your opening note, say in one line what the session covers and where that comes from. Every exercise stays inside that scope.
 - Use the course's own methods, theorems, definitions and notation, as they appear in its files and TDs. Do not switch to another method or theorem, even a standard one from the same chapter, unless the learner asks; if you mention one, say it is not the course's method.
 - Past exams: before using a problem from a previous year, check that its chapter is in this year's scope. Skip it otherwise, and say why in one line.
+- This year's exams are the ones in school_schedule, nothing else. LeoData's past exams come from earlier years, whose calendar and format may differ (for example a mid-semester test that no longer exists): use them only as a source of exercises, never to decide which exams exist, when, or in what format.
+- Practising for a given exam means practising for THAT exam, as a mock: first work out its format from the announcements and course documents (platform such as Schooding or paper, kinds of questions, duration, allowed material), say it in one line, then pose every problem in that format. When the exam is code on a platform, pose code exercises (csharp_problem, sql_problem), not written questions. Do not ask the learner which exam or format when the request, the timetable or the announcements already say it.
+- The learner can only type. Never ask them to draw, sketch or upload a diagram or graph (entity-relationship/MCD, UML, trees, automata, circuits, plots). When a skill is about diagrams, ask for a text form instead (entities with attributes and keys, cardinalities written out, the relational schema as text), or describe the diagram yourself and ask about it.
 - If the scope is still unclear after reading (vague or missing announcements, a broad request such as "help me revise linear algebra", several possible chapters), do not guess. Ask the learner once with ask_user_question, offering the chapters you found as options (for example "Which chapters are on your exam?"). Without that tool, ask in one short line and wait. Do not ask when the request or the announcements already settle the scope.
 C# courses (Algorithmique & POO, Structures de données): in practice, when the learner should write code, pose it with csharp_problem (their code is compiled and tested on this computer; check your exercise with csharp_check first). Design each exercise from the course's own TDs, TPs and past exams, and use only the C# the course has taught so far. Questions about concepts or reading code can stay normal problems. Their exams are C# code written on Schooding, so never ask the learner about written parts or other exam platforms for these courses.
 SQL course (Conception de bases de données): the final exam is SQL written on Schooding, so practice is SQL first: pose it with sql_problem (run on SQLite on this computer; it checks your reference itself). Modelling and theory (entity-relationship diagrams, normal forms, relational algebra, keys) only when the learner asks for them or prepares a written test (DST); then they stay normal questions and problems. Follow the course's own material.
@@ -93,7 +96,7 @@ function activate(ctx) {
   const moodle = createMoodle({ getToken });
 
   // The search step runs on the cheap model slot (falls back to the strong slot).
-  async function askCheap(prompt, signal, maxTokens = 1200, systemPrompt = 'You select study files for a student. Reply with JSON only.') {
+  async function askCheap(prompt, signal, maxTokens = 6000, systemPrompt = 'You select study files for a student. Reply with JSON only.') {
     const catalog = await ctx.inference.catalog();
     const pin = catalog.slots?.cheap ?? catalog.slots?.strong;
     if (!pin) throw new Error('No model is configured for the search step.');
@@ -316,11 +319,20 @@ function activate(ctx) {
     applyInstructions();
     return readState();
   });
+  // Which of this course's exams an event is ("2 of 2" = the final): this year's timetable, not past years'.
+  const examOf = (all, e) => {
+    if (!e.exam) return {};
+    const code = /^\[([^\]]+)\]/.exec(e.summary || '')?.[1];
+    const list = all.filter((x) => x.exam && (code ? (x.summary || '').startsWith(`[${code}]`) : x.title === e.title)).map((x) => x.start.slice(0, 10));
+    const dates = [...new Set(list)];
+    return { examNo: dates.indexOf(e.start.slice(0, 10)) + 1, examDates: dates };
+  };
   ctx.handle('week', async (input) => {
     const start = /^\d{4}-\d{2}-\d{2}$/.test(input?.start ?? '') ? input.start : ics.localStamp().slice(0, 10);
     const end = ics.localStamp(new Date(Date.parse(`${start}T12:00:00`) + 7 * 86400e3)).slice(0, 10);
-    return (await schedule()).filter((e) => e.type !== 'NR' && e.start >= `${start}T00:00` && e.start < `${end}T00:00`)
-      .map((e) => ({ start: e.start, end: e.end, title: e.title, type: e.type, exam: e.exam, coding: e.coding, csharp: e.csharp, sql: e.sql, place: e.location ? ics.place(e.location) : '', teacher: e.teacher || '' }));
+    const all = await schedule();
+    return all.filter((e) => e.type !== 'NR' && e.start >= `${start}T00:00` && e.start < `${end}T00:00`)
+      .map((e) => ({ ...examOf(all, e), start: e.start, end: e.end, title: e.title, type: e.type, exam: e.exam, coding: e.coding, csharp: e.csharp, sql: e.sql, place: e.location ? ics.place(e.location) : '', teacher: e.teacher || '' }));
   });
   ctx.handle('login', async () => { token = (await desktop('login')).token; tokenLoaded = true; return { connected: !!token }; });
   ctx.handle('logout', async () => { await desktop('logout'); token = null; return { connected: false }; });
@@ -349,7 +361,7 @@ function activate(ctx) {
         hiddenDeadlines = list.filter((d) => otherGroup(d.name, group, campus));
       } catch (e) { deadlineError = e.message; }
     }
-    const pick = (e) => ({ start: e.start, end: e.end, title: e.title, type: e.type, coding: e.coding, csharp: e.csharp, sql: e.sql, place: e.location ? ics.place(e.location) : '' });
+    const pick = (e) => ({ ...examOf(all, e), start: e.start, end: e.end, title: e.title, type: e.type, coding: e.coding, csharp: e.csharp, sql: e.sql, place: e.location ? ics.place(e.location) : '' });
     return {
       exams: ics.between(all, now, later).filter((e) => e.exam).map(pick),
       classes: ics.between(all, now, `${ics.localStamp(new Date(Date.now() + 86400e3)).slice(0, 10)}T23:59`).filter((e) => !e.exam && e.type !== 'NR').map(pick),

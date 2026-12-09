@@ -18,16 +18,25 @@ let live: Model<Api>[] | null = null;
 let fetchedAt = 0;
 let inflight: Promise<void> | null = null;
 
+/** Nemotron reasons by default and NVIDIA ignores reasoning_effort, so the thinking setting did
+ *  nothing: send chat_template_kwargs.enable_thinking instead, so thinking "off" really turns it
+ *  off (measured 3-10x faster on short structured tasks, same picks). */
+export function withNemotronThinking(m: Model<Api>): Model<Api> {
+	if (!m.reasoning || !/nemotron/i.test(m.id) || (m.compat as { thinkingFormat?: string } | undefined)?.thinkingFormat) return m;
+	return { ...m, compat: { ...m.compat, thinkingFormat: "qwen-chat-template" } } as Model<Api>;
+}
+let thinkingFixed: { from: readonly Model<Api>[]; to: readonly Model<Api>[] } | null = null;
+
 export function mergeNvidiaModels(bundled: readonly Model<Api>[], ids: readonly string[]): Model<Api>[] {
-	const known = new Map(bundled.map((m) => [m.id, m]));
+	const known = new Map(bundled.map((m) => [m.id, withNemotronThinking(m)]));
 	const template = bundled[0];
 	if (!template) return [];
-	return ids.filter((id) => !NOT_CHAT.test(id)).map((id) => known.get(id) ?? ({
+	return ids.filter((id) => !NOT_CHAT.test(id)).map((id) => known.get(id) ?? withNemotronThinking({
 		...template,
 		id,
 		name: id.split("/").pop() ?? id,
-		// Unknown capabilities: plain text, no reasoning parameters sent.
-		reasoning: false,
+		// Unknown capabilities: plain text, no reasoning parameters sent (Nemotron ids reason).
+		reasoning: /nemotron/i.test(id),
 		input: ["text"],
 		contextWindow: NVIDIA_DEFAULT_CONTEXT,
 		maxTokens: NVIDIA_DEFAULT_MAX_TOKENS,
@@ -36,7 +45,12 @@ export function mergeNvidiaModels(bundled: readonly Model<Api>[], ids: readonly 
 
 /** The live list once fetched, else the bundled one. */
 export function nvidiaModels(bundled: readonly Model<Api>[]): readonly Model<Api>[] {
-	return live ?? bundled;
+	if (live) return live;
+	if (thinkingFixed?.from !== bundled) {
+		const to = bundled.map(withNemotronThinking);
+		thinkingFixed = { from: bundled, to: to.some((m, i) => m !== bundled[i]) ? to : bundled };
+	}
+	return thinkingFixed.to;
 }
 
 export async function refreshNvidiaModels(bundled: readonly Model<Api>[], key = process.env.NVIDIA_API_KEY, fetchImpl: typeof fetch = fetch): Promise<void> {

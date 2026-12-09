@@ -55,9 +55,11 @@ export function activate(ctx) {
   }
   // Algo & POO exams are C# code on Schooding: nothing to ask about written parts or other platforms.
   const CSHARP_CONTEXT = 'This course is examined by writing C# code on Schooding, so practise with C# exercises (csharp_problem) and do not ask the learner about written parts or other exam platforms. ';
-  const SQL_CONTEXT = 'The final exam is SQL on Schooding: pose sql_problem exercises; modelling and theory only if I ask. ';
-  const practiseExam = (e) => startStudy({ title: `${e.title} · ${t('tPractice')}`, kind: 'practice', request: `Give me practice problems for my ${e.title} exam.`, context: `The exam is on ${e.start.slice(0, 10)} at ${e.start.slice(11)}; ${e.csharp ? CSHARP_CONTEXT : `${e.sql ? SQL_CONTEXT : ''}check the course announcements for what it covers. `}` });
-  const reviseExam = (e) => startStudy({ title: `${e.title} · ${t('tRevision')}`, request: `Help me revise for my ${e.title} exam.`, context: `The exam is on ${e.start.slice(0, 10)} at ${e.start.slice(11)}; check the course announcements for what it covers. ` });
+  const SQL_CONTEXT = 'The final exam is SQL on Schooding: pose sql_problem exercises; modelling and theory only if I ask, never drawn diagrams. ';
+  // Say which exam it is: weak models otherwise mix it up with past years' exams.
+  const whichExam = (e) => (e.examDates?.length > 1 ? `It is exam ${e.examNo} of ${e.examDates.length} for this course this year (${e.examDates.join(', ')})${e.examNo === e.examDates.length ? ': the final exam' : ''}. ` : e.examDates ? 'It is the only exam for this course in my timetable. ' : '');
+  const practiseExam = (e) => startStudy({ title: `${e.title} · ${t('tPractice')}`, kind: 'practice', request: `Give me practice problems for my ${e.title} exam.`, context: `The exam is on ${e.start.slice(0, 10)} at ${e.start.slice(11)}. ${whichExam(e)}Practise for this exam, in its format (a mock of it). ${e.csharp ? CSHARP_CONTEXT : `${e.sql ? SQL_CONTEXT : ''}Check the course announcements for what it covers and how it is taken. `}` });
+  const reviseExam = (e) => startStudy({ title: `${e.title} · ${t('tRevision')}`, request: `Help me revise for my ${e.title} exam.`, context: `The exam is on ${e.start.slice(0, 10)} at ${e.start.slice(11)}. ${whichExam(e)}Check the course announcements for what it covers. ` });
 
   // ── shared form pieces (settings page and setup) ──
   const select = (value, options, onChange) => {

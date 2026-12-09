@@ -40,3 +40,13 @@ test("custom endpoints: cloud URLs default large, local servers keep 8k", () => 
 		assert.equal(customDefaultSizes(url).context, CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW, url);
 	}
 });
+
+test("nvidia: Nemotron models send the enable_thinking switch, others stay as they are", async () => {
+	const { withNemotronThinking } = await import("../src/agent/nvidia-live.ts");
+	const nemotron = { id: "nvidia/nemotron-3-ultra-550b-a55b", reasoning: true, compat: {} } as unknown as Model<Api>;
+	assert.equal((withNemotronThinking(nemotron).compat as { thinkingFormat?: string }).thinkingFormat, "qwen-chat-template");
+	const other = { id: "z-ai/glm-5.3-flash", reasoning: true, compat: {} } as unknown as Model<Api>;
+	assert.equal(withNemotronThinking(other), other);
+	const [live] = mergeNvidiaModels([other], ["nvidia/nemotron-9-new"]);
+	assert.equal((live!.compat as { thinkingFormat?: string }).thinkingFormat, "qwen-chat-template");
+});
