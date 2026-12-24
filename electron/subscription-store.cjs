@@ -2,6 +2,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { seal, unseal } = require("./sealed.cjs");
 
 const PROVIDERS = ["github-copilot", "xai", "openai-codex"];
 const failure = (code) => Object.assign(new Error(code), { code });
@@ -39,7 +40,7 @@ function fileStore(file, providerId, io = fs) {
 			try {
 				const stat = await io.lstat(file);
 				if (!stat.isFile() || (process.platform !== "win32" && ((stat.mode & 0o077) !== 0 || (typeof process.getuid === "function" && stat.uid !== process.getuid())))) throw failure("storage");
-				return validateState(providerId, JSON.parse(await io.readFile(file, "utf8")));
+				return validateState(providerId, JSON.parse(unseal(await io.readFile(file, "utf8"))));
 			}
 			catch (error) { if (error.code === "ENOENT") return { version: 1, allowBackgroundUse: true }; throw failure("storage"); }
 		},
@@ -50,7 +51,7 @@ function fileStore(file, providerId, io = fs) {
 			try {
 				await io.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
 				handle = await io.open(temporary, "wx", 0o600);
-				await handle.writeFile(`${JSON.stringify(state)}\n`);
+				await handle.writeFile(`${seal(JSON.stringify(state))}\n`);
 				await handle.sync(); await handle.close(); handle = null;
 				await io.rename(temporary, file);
 				if (process.platform !== "win32") {

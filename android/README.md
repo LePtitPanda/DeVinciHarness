@@ -26,8 +26,13 @@ report to share. It contacts no AI provider.
   Termux deletes old versions: if a download fails with 404, update the pins.
 - `scripts/build-android.mjs` stages the libraries and `server.zip`. Library names
   are edited in place because Android only installs files named `lib*.so`.
-- `Server.java` unpacks the server when its content changes, then runs it with the
-  same environment as `electron/main.cjs`, plus `LH_ANDROID=1`.
+- `Server.java` unpacks the server when its content changes, then runs it through
+  `server.mjs` with the same environment as `electron/main.cjs`, plus `LH_ANDROID=1`.
+- API keys and sign-ins are encrypted (`electron/sealed.cjs`). `Secrets.java` keeps
+  their key, itself locked by a key in the Android Keystore, and hands it to
+  `server.mjs` over its input. If Android loses it, the user signs in again.
+- ChatGPT, Copilot and Grok sign in through the tablet's browser. Moodle and LeoData
+  use `SignIn.java`, a window on the school's own page whose cookies are cleared after.
 - The WebView cannot add the desktop secret header to every request, so the shell
   sets it as an `HttpOnly` cookie; see `src/server/desktop-access.ts`. Other apps on
   the device get a 403.
@@ -43,5 +48,6 @@ report to share. It contacts no AI provider.
 
 - `@resvg/resvg-js` ships a library aligned for 4 KB memory pages only. Devices
   using 16 KB pages need a rebuilt one or its WebAssembly version.
-- C# exercises need the .NET SDK, which does not exist for Android.
+- C# exercises need the .NET SDK, which does not exist for Android: they are hidden.
+- Claude Code needs a computer; it will come with the PC connection.
 - With no work running, Android may pause or stop the server while the app is off screen.

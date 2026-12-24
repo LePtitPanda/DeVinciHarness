@@ -13,7 +13,9 @@ function runtime(): Runtime {
 }
 export function configureWebSubscriptionRuntime(request: NonNullable<Runtime["request"]>): void { runtime().request = request; }
 export function webSubscriptionsEnabled(): boolean {
-	return process.env.LH_DESKTOP_SERVER !== "1" && !process.env.LH_DESKTOP_API_SECRET && !!runtime().request;
+	// Android has no main process to own the sign-ins: its server does, like the web one.
+	const owned = process.env.LH_DESKTOP_SERVER === "1" || !!process.env.LH_DESKTOP_API_SECRET;
+	return (!owned || process.env.LH_ANDROID === "1") && !!runtime().request;
 }
 export function onWebSubscriptionPacket(channel: SubscriptionRuntimeChannel, listener: (packet: SubscriptionRuntimePacket) => void): void {
 	const state = runtime(); const listeners = state.listeners.get(channel) ?? new Set();

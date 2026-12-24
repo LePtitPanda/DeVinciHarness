@@ -10,6 +10,7 @@ import { createSubscriptions } from "../../electron/subscriptions.cjs";
 import { chatGPTControl } from "../../electron/chatgpt-ipc.cjs";
 import { subscriptionControl } from "../../electron/subscription-ipc.cjs";
 import { emit } from "../core/events.ts";
+import { androidShell } from "./android-shell.ts";
 import type { ChatGPTStatus } from "../core/contracts/chatgpt.ts";
 import type { NativeSubscriptionSnapshot } from "../core/contracts/subscriptions.ts";
 import { configureWebSubscriptionRuntime, publishWebSubscriptionPacket, webSubscriptionsEnabled, type SubscriptionRuntimeChannel as Channel, type SubscriptionRuntimePacket as Packet } from "../agent/subscription-runtime.ts";
@@ -71,7 +72,9 @@ export function createWebSubscriptionOwner(options: {
 				: subscriptionControl({ ...command, providerId }, native));
 			let browserAction: string | undefined;
 			const target = targets[0];
-			if (target) {
+			const shell = androidShell();
+			if (target && shell) await shell.call("open-browser", { url: target });
+			else if (target) {
 				const scope = providerId === "chatgpt" ? "chatgpt" : `${providerId}:${command.attemptId}:${command.actionId}`;
 				for (const [id, action] of actions) if (action.expires <= Date.now() || action.scope === scope) actions.delete(id);
 				const id = randomUUID();

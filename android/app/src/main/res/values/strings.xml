@@ -8,4 +8,6 @@
 	<string name="saved">Saved</string>
 	<string name="not_saved">The file could not be saved.</string>
 	<string name="no_app">No app on this tablet can do that.</string>
+	<string name="close">Close</string>
+	<string name="sign_in_closed">The sign-in window was closed.</string>
 </resources>

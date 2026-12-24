@@ -8,4 +8,6 @@
 	<string name="saved">Enregistré</string>
 	<string name="not_saved">Le fichier n\'a pas pu être enregistré.</string>
 	<string name="no_app">Aucune application de cette tablette ne peut faire ça.</string>
+	<string name="close">Fermer</string>
+	<string name="sign_in_closed">La fenêtre de connexion a été fermée.</string>
 </resources>

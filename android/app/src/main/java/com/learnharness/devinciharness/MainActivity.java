@@ -38,6 +38,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.json.JSONObject;
 
 /** Shows the app's own local pages; every other link opens in the browser. */
 public class MainActivity extends Activity implements Server.Listener {
@@ -51,6 +52,7 @@ public class MainActivity extends Activity implements Server.Listener {
 	private Uri photo;
 	private String saving;
 	private PermissionRequest listening;
+	private SignIn signIn;
 
 	@Override protected void onCreate(Bundle state) {
 		super.onCreate(state);
@@ -77,6 +79,7 @@ public class MainActivity extends Activity implements Server.Listener {
 	private boolean ours(Uri address) { return address != null && (address + "/").startsWith(server.url() + "/"); }
 
 	@Override protected void onDestroy() {
+		if (signIn != null) signIn.dismiss();
 		server.remove(this);
 		if (web != null) web.destroy();
 		super.onDestroy();
@@ -93,8 +96,6 @@ public class MainActivity extends Activity implements Server.Listener {
 	@Override public void onReady() {
 		if (web != null) return;
 		String origin = server.url();
-		CookieManager cookies = CookieManager.getInstance();
-		cookies.setCookie(origin, "lh-app=" + server.secret + "; Path=/api; HttpOnly; SameSite=Strict");
 		web = new WebView(this);
 		WebSettings settings = web.getSettings();
 		settings.setJavaScriptEnabled(true);
@@ -143,7 +144,39 @@ public class MainActivity extends Activity implements Server.Listener {
 			open(save, SAVE);
 		});
 		root.addView(web);
-		web.loadUrl(origin);
+		WebView page = web;
+		resetCookies(() -> { if (web == page) page.loadUrl(origin); });
+	}
+
+	/** Leaves only the one that lets this app's pages use its server: no school session stays in the browser part. */
+	private void resetCookies(Runnable then) {
+		CookieManager cookies = CookieManager.getInstance();
+		cookies.removeAllCookies(removed -> cookies.setCookie(server.url(), "lh-app=" + server.secret + "; Path=/api; HttpOnly; SameSite=Strict", set -> {
+			cookies.flush();
+			then.run();
+		}));
+	}
+
+	@Override public boolean onCall(String op, JSONObject args, Server.Reply reply) {
+		switch (op) {
+			case "open-browser" -> {
+				Uri target = Uri.parse(args.optString("url"));
+				if (!"https".equals(target.getScheme())) { reply.send(null, "Not a web page."); return true; }
+				try { startActivity(new Intent(Intent.ACTION_VIEW, target)); reply.send(true, null); }
+				catch (ActivityNotFoundException none) { say(R.string.no_app); reply.send(null, getString(R.string.no_app)); }
+				return true;
+			}
+			case "sign-in" -> {
+				if (signIn != null) signIn.dismiss();
+				signIn = new SignIn(this, args, result -> {
+					signIn = null;
+					resetCookies(() -> reply.send(result, result == null ? getString(R.string.sign_in_closed) : null));
+				});
+				signIn.show();
+				return true;
+			}
+			default -> { return false; }
+		}
 	}
 
 	private static void allowMicrophone(PermissionRequest request) { request.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE }); }

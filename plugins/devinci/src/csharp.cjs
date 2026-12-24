@@ -275,8 +275,10 @@ function registerCsharp(ctx) {
     if (!payload || typeof payload.program !== 'string' || !Array.isArray(payload.tests) || typeof input.code !== 'string') throw new Error('Bad run request.');
     return cs.run({ program: payload.program, code: input.code, tests: payload.tests.filter((t) => !t.hidden), timeLimitMs: payload.timeLimitMs });
   });
+}
 
-  // Editor drafts by problem id, so code survives closing the app. Newest 50 kept.
+/** Editor drafts by problem id, for C# and SQL, so code survives closing the app. Newest 50 kept. */
+function registerDrafts(ctx) {
   const draftsFile = path.join(ctx.dataDirectory, 'csharp-drafts.json');
   const readDrafts = () => { try { return JSON.parse(fs.readFileSync(draftsFile, 'utf8')); } catch { return {}; } };
   ctx.handle('csharp-draft-get', async (input) => readDrafts()[String(input?.problemId)]?.code ?? null);
@@ -291,4 +293,4 @@ function registerCsharp(ctx) {
   });
 }
 
-module.exports = { createCsharp, registerCsharp, describe, compare, assemble, parseErrors, MARK };
+module.exports = { createCsharp, registerCsharp, registerDrafts, describe, compare, assemble, parseErrors, MARK };

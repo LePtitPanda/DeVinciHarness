@@ -1,4 +1,5 @@
 "use client";
+import { useTablet } from "@/components/tablet";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CLAUDE_CODE_MINIMUM_VERSION, type ClaudeCodeStatus, type UserSettings } from "@/src/core";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
@@ -15,6 +16,7 @@ export function claudeCodeStatusLabel(status: ClaudeCodeStatus | null): string {
 }
 
 export function ClaudeCodeInstallationStatus() {
+	const tablet = useTablet();
 	const [enabled, setEnabled] = useState(false);
 	const [loaded, setLoaded] = useState(false);
 	const [saving, setSaving] = useState(false);
@@ -98,6 +100,10 @@ export function ClaudeCodeInstallationStatus() {
 		return () => request.current?.abort();
 	}, [enabled, refresh]);
 
+	if (tablet) return <div className="space-y-2" data-testid="claude-code-installation">
+		<span className="font-prose text-(length:--lh-prose-size) text-foreground">Claude Code</span>
+		<p className="text-xs leading-relaxed text-muted-foreground">Runs on your computer. It will come to the tablet with the PC connection.</p>
+	</div>;
 	return <div className="space-y-2" data-testid="claude-code-installation">
 		<div className="flex items-center gap-3">
 			<span className="font-prose text-(length:--lh-prose-size) text-foreground">Claude Code</span>

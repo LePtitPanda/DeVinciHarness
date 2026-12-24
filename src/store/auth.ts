@@ -22,11 +22,12 @@ import type { AuthStore } from "../core/ports.ts";
 import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
 import { CUSTOM_AUTH_BINDING, parseCustomAuthBinding, type CustomAuthBinding } from "../core/custom-provider-auth.ts";
 import { writeFileAtomicSync } from "./atomic-write.ts";
+import { seal, unseal } from "../../electron/sealed.cjs";
 
 /** The flat string→string map, or {} for absent/corrupt/non-object. */
 function readMap(): Record<string, string> {
 	try {
-		const raw = JSON.parse(fs.readFileSync(AUTH_FILE, "utf-8"));
+		const raw = JSON.parse(unseal(fs.readFileSync(AUTH_FILE, "utf-8")));
 		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
 		return Object.fromEntries(
 			Object.entries(raw).filter(([, v]) => typeof v === "string") as [string, string][],
@@ -42,7 +43,7 @@ function readMap(): Record<string, string> {
  *  the mode never exists relaxed on the final path. */
 function writeMap(map: Record<string, unknown>): void {
 	fs.mkdirSync(path.dirname(AUTH_FILE), { recursive: true });
-	writeFileAtomicSync(AUTH_FILE, `${JSON.stringify(map, null, "\t")}\n`, { mode: 0o600 });
+	writeFileAtomicSync(AUTH_FILE, `${seal(JSON.stringify(map, null, "\t"))}\n`, { mode: 0o600 });
 }
 
 export const authStore: AuthStore = {
@@ -72,7 +73,7 @@ function readCustomMap(): Record<string, unknown> {
 	try { text = fs.readFileSync(AUTH_FILE, "utf8"); }
 	catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return {}; throw new Error("Custom authorization storage unavailable"); }
 	let raw: unknown;
-	try { raw = JSON.parse(text); } catch { throw new Error("Custom authorization storage unavailable"); }
+	try { raw = JSON.parse(unseal(text)); } catch { throw new Error("Custom authorization storage unavailable"); }
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Custom authorization storage unavailable");
 	const map = raw as Record<string, unknown>;
 	if (Object.hasOwn(map, CUSTOM_AUTH_BINDING) && !parseCustomAuthBinding(map[CUSTOM_AUTH_BINDING])) throw new Error("Invalid custom authorization record");

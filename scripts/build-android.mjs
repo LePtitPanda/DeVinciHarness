@@ -93,7 +93,9 @@ for (const name of pins.nativePackages) {
 	fs.mkdirSync(target, { recursive: true });
 	execFileSync("tar", ["-xzf", download(entry.resolved, algorithm, "base64", digest), "-C", target, "--strip-components=1"]);
 }
-fs.copyFileSync(path.join(ROOT, "android", "selftest.mjs"), path.join(server, "selftest.mjs"));
+for (const [from, to] of [["android/selftest.mjs", "selftest.mjs"], ["android/server.mjs", "android.mjs"], ["electron/devinci.cjs", "electron/devinci.cjs"], ["electron/sealed.cjs", "electron/sealed.cjs"]]) {
+	fs.cpSync(path.join(ROOT, from), path.join(server, to));
+}
 
 // Zip has no portable symlinks: list them for the app to recreate.
 const links = [];

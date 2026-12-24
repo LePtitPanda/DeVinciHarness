@@ -7,7 +7,7 @@ const { createMoodle } = require('./moodle.cjs');
 const { otherGroup } = require('./groups.cjs');
 const { findMaterial, formatPicks, parseJson } = require('./finder.cjs');
 const ics = require('./ics.cjs');
-const { registerCsharp } = require('./csharp.cjs');
+const { registerCsharp, registerDrafts } = require('./csharp.cjs');
 const { registerSql } = require('./sql.cjs');
 
 const ICAL_PREFIX = 'https://ical.devinci.me/';
@@ -16,6 +16,10 @@ const PART_CHARS = 40000;
 const AGENTS = ['prober', 'teacher', 'practice', 'chat'];
 
 const LANGUAGE = { en: 'Teach and write in English.', fr: 'Enseigne et écris en français (the learner chose French), including questions, options and explanations.' };
+const ANDROID = process.env.LH_ANDROID === '1';
+const CSHARP = 'C# courses (Algorithmique & POO, Structures de données): in practice, when the learner should write code, pose it with csharp_problem (their code is compiled and tested on this computer; check your exercise with csharp_check first). Design each exercise from the course\'s own TDs, TPs and past exams, and use only the C# the course has taught so far. Questions about concepts or reading code can stay normal problems. Their exams are C# code written on Schooding, so never ask the learner about written parts or other exam platforms for these courses.';
+// The .NET SDK does not exist for Android.
+const CSHARP_ANDROID = 'C# courses (Algorithmique & POO, Structures de données): C# code cannot run on this tablet. When the learner asks for C# exercises, say in one line that they are in the computer version of the app; questions about concepts or reading code can stay normal questions and problems.';
 const INSTRUCTIONS = `The learner is an ESILV (De Vinci, Paris) engineering student. School tools are available:
 - school_schedule: their real timetable and exam dates (from the school calendar).
 - school_find_material: FIRST step when you need course material or past exams for a topic. A cheaper model searches Moodle and LeoData and returns the matching files; you then read those exact files. Prefer it over browsing yourself.
@@ -31,10 +35,10 @@ Scope and methods, for any session about a school course or exam (these rules co
 - Use the course's own methods, theorems, definitions and notation, as they appear in its files and TDs. Do not switch to another method or theorem, even a standard one from the same chapter, unless the learner asks; if you mention one, say it is not the course's method.
 - Past exams: before using a problem from a previous year, check that its chapter is in this year's scope. Skip it otherwise, and say why in one line.
 - This year's exams are the ones in school_schedule, nothing else. LeoData's past exams come from earlier years, whose calendar and format may differ (for example a mid-semester test that no longer exists): use them only as a source of exercises, never to decide which exams exist, when, or in what format.
-- Practising for a given exam means practising for THAT exam, as a mock: first work out its format from the announcements and course documents (platform such as Schooding or paper, kinds of questions, duration, allowed material), say it in one line, then pose every problem in that format. When the exam is code on a platform, pose code exercises (csharp_problem, sql_problem), not written questions. Do not ask the learner which exam or format when the request, the timetable or the announcements already say it.
+- Practising for a given exam means practising for THAT exam, as a mock: first work out its format from the announcements and course documents (platform such as Schooding or paper, kinds of questions, duration, allowed material), say it in one line, then pose every problem in that format. When the exam is code on a platform, pose code exercises (${ANDROID ? 'sql_problem' : 'csharp_problem, sql_problem'}), not written questions. Do not ask the learner which exam or format when the request, the timetable or the announcements already say it.
 - The learner can only type. Never ask them to draw, sketch or upload a diagram or graph (entity-relationship/MCD, UML, trees, automata, circuits, plots). When a skill is about diagrams, ask for a text form instead (entities with attributes and keys, cardinalities written out, the relational schema as text), or describe the diagram yourself and ask about it.
 - If the scope is still unclear after reading (vague or missing announcements, a broad request such as "help me revise linear algebra", several possible chapters), do not guess. Ask the learner once with ask_user_question, offering the chapters you found as options (for example "Which chapters are on your exam?"). Without that tool, ask in one short line and wait. Do not ask when the request or the announcements already settle the scope.
-C# courses (Algorithmique & POO, Structures de données): in practice, when the learner should write code, pose it with csharp_problem (their code is compiled and tested on this computer; check your exercise with csharp_check first). Design each exercise from the course's own TDs, TPs and past exams, and use only the C# the course has taught so far. Questions about concepts or reading code can stay normal problems. Their exams are C# code written on Schooding, so never ask the learner about written parts or other exam platforms for these courses.
+${ANDROID ? CSHARP_ANDROID : CSHARP}
 SQL course (Conception de bases de données): the final exam is SQL written on Schooding, so practice is SQL first: pose it with sql_problem (run on SQLite on this computer; it checks your reference itself). Modelling and theory (entity-relationship diagrams, normal forms, relational algebra, keys) only when the learner asks for them or prepares a written test (DST); then they stay normal questions and problems. Follow the course's own material.
 Course PDFs come as raw text, so formulas lose their layout (fractions, exponents, indices). When a part you need has math like that, call the pdf tool with the local path given by school_read_file / school_past_exams_read and a precise question; it reads the page images and returns proper LaTeX.
 Always write math in LaTeX: $...$ inline, $...$ for displays, everywhere (explanations, quiz questions, answer options, hints). Never write plain-text math such as f_n, x^2, ||f_n - f||, sqrt(x) or ->.
@@ -49,6 +53,8 @@ function text(t, details = {}) { return { content: [{ type: 'text', text: t }], 
 function schema(properties = {}, required = []) { return { type: 'object', properties, required, additionalProperties: false }; }
 
 function desktop(op, args) {
+  const shell = globalThis[Symbol.for('lh.android')];
+  if (shell) return shell.devinci[op](args);
   if (process.env.LH_DESKTOP_SERVER !== '1' || typeof process.send !== 'function' || !process.connected) return Promise.reject(new Error('Moodle sign-in needs the DeVinciHarness desktop app.'));
   const id = crypto.randomUUID();
   return new Promise((resolve, reject) => {
@@ -293,7 +299,8 @@ function activate(ctx) {
   };
   applyInstructions();
   ctx.registerTools({ agents: AGENTS, create: () => (readState().school === false ? [] : tools()) });
-  registerCsharp(ctx);
+  if (!ANDROID) registerCsharp(ctx);
+  registerDrafts(ctx);
   registerSql(ctx);
 
   // ── frontend operations ──

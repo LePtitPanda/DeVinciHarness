@@ -27,6 +27,8 @@ import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /** The Android counterpart of electron/main.cjs: unpacks and runs the standalone Node server. */
 final class Server {
@@ -35,6 +37,7 @@ final class Server {
 	private static final int PORT = 47615;
 	private static final int LOG_LINES = 200;
 	/** src/server/android.ts prints this, followed by 1 or 0. */
+	private static final String CALL = "[lh-android] call ";
 	private static final String WORKING = "[lh-android] working ";
 
 	interface Listener {
@@ -43,7 +46,12 @@ final class Server {
 		void onFailed(String message);
 		/** The AI started answering, or an import started. */
 		default void onWorking() {}
+		/** Does what the server asks for (android/server.mjs) and answers; false when this screen cannot. */
+		default boolean onCall(String op, JSONObject args, Reply reply) { return false; }
 	}
+
+	/** Exactly one answer per call: a value, or what went wrong. */
+	interface Reply { void send(Object value, String error); }
 
 	final String secret = randomSecret();
 	private final Context context;
@@ -76,8 +84,12 @@ final class Server {
 			File root = unpack();
 			port = freePort();
 			progress(context.getString(R.string.starting));
-			process = node(root, "server.js").redirectErrorStream(true).start();
+			process = node(root, "android.mjs").redirectErrorStream(true).start();
 			Process current = process;
+			Secrets secrets = Secrets.load(context);
+			StringBuilder key = new StringBuilder();
+			for (byte b : secrets.key) key.append(String.format("%02x", b));
+			tell(current, new JSONObject().put("key", key.toString()).put("fresh", secrets.fresh));
 			new Thread(() -> pump(current, this::log), "server-log").start();
 			waitUntilUp(current);
 			ready = true;
@@ -231,7 +243,37 @@ final class Server {
 		});
 	}
 
+	/** One line on the server's input. */
+	private void tell(Process to, JSONObject message) {
+		try {
+			OutputStream out = to.getOutputStream();
+			synchronized (out) {
+				out.write((message + "\n").getBytes(StandardCharsets.UTF_8));
+				out.flush();
+			}
+		} catch (IOException gone) { Log.i(TAG, "the server is gone"); }
+	}
+
+	private void call(String text) {
+		Process from = process;
+		main.post(() -> {
+			try {
+				JSONObject call = new JSONObject(text);
+				String id = call.getString("id");
+				Reply reply = (value, error) -> {
+					try {
+						JSONObject answer = new JSONObject().put("id", id).put("value", value).put("error", error);
+						new Thread(() -> tell(from, answer), "server-answer").start();
+					} catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+				};
+				for (Listener listener : new ArrayList<>(listeners)) if (listener.onCall(call.getString("op"), call.getJSONObject("args"), reply)) return;
+				reply.send(null, "Open the app and try again.");
+			} catch (JSONException broken) { Log.e(TAG, "unreadable call", broken); }
+		});
+	}
+
 	private void log(String line) {
+		if (line.startsWith(CALL)) { call(line.substring(CALL.length())); return; }
 		if (line.startsWith(WORKING)) { working(line.endsWith("1")); return; }
 		Log.i(TAG, line);
 		synchronized (log) {

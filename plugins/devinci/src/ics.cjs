@@ -42,7 +42,8 @@ function parseIcs(text) {
     // (Algorithmique & POO, Structures de données) and the SQL one (Conception de bases de données) have
     // code exercises so far; the others stay unsupported.
     const it = /^\[[A-Z]{4}IN\d/.test(e.summary || '');
-    e.csharp = it && /orient[ée]e objet|\bPOO\b|structures? de donn[ée]es/i.test(e.summary || '');
+    // C# exercises cannot run on Android, so there these courses count as unsupported.
+    e.csharp = process.env.LH_ANDROID !== '1' && it && /orient[ée]e objet|\bPOO\b|structures? de donn[ée]es/i.test(e.summary || '');
     e.sql = it && /bases? de donn[ée]es/i.test(e.summary || '');
     e.coding = it && !e.csharp && !e.sql;
   }
