@@ -16,7 +16,7 @@ export function when(time: number, now = Date.now()): string {
 export function matches({ doc }: Item, search: string, filter: Filter): boolean {
   return (filter === "all" || (filter === "sent") === (doc.sent === "yes")) && `${doc.question.text}\n${doc.session}`.toLowerCase().includes(search.trim().toLowerCase());
 }
-export function mountLibrary(container: HTMLElement, ctx: PluginFrontendContext, signal: AbortSignal, open: (doc: Doc, lesson: boolean) => void): void {
+export function mountLibrary(container: HTMLElement, ctx: PluginFrontendContext, signal: AbortSignal, open: (doc: Doc, lesson: boolean) => void, choosing = false): void {
   const root = element("div", "dp-library", `<div class="dp-bar"><input type="search" class="dp-field" placeholder="Search questions and lessons" aria-label="Search pages">
     <div class="dp-segments">${(["all", "unsent", "sent"] as const).map((name, i) => `<button type="button" data-filter="${name}" aria-pressed="${!i}">${["All", "Not sent", "Sent"][i]}</button>`).join("")}</div></div>
     <p class="dp-dim" role="status">Loading…</p><div class="dp-grid"></div>`);
@@ -45,7 +45,7 @@ export function mountLibrary(container: HTMLElement, ctx: PluginFrontendContext,
       const title = doc.question.text || "Free page", card = element("article", "dp-card", `<button type="button" class="dp-thumb" data-open="${doc.id}"><canvas></canvas></button>
         <div class="dp-card-body"><div class="dp-card-title"></div><small>${escape(doc.session)} · ${doc.pages.length} page${doc.pages.length > 1 ? "s" : ""} · ${when(doc.updatedAt)}</small>
         <small class="${doc.sent === "yes" ? "" : "dp-gold"}">${STATE[doc.sent]}${lesson ? "" : " · Lesson deleted"}</small></div>
-        <nav><button type="button" data-open="${doc.id}">Open page</button>${lesson ? `<button type="button" data-lesson="${escape(doc.sessionId)}">Go to lesson</button>` : ""}</nav>`);
+        <nav><button type="button" data-open="${doc.id}">${choosing ? "Attach this page" : "Open page"}</button>${lesson && !choosing ? `<button type="button" data-lesson="${escape(doc.sessionId)}">Go to lesson</button>` : ""}</nav>`);
       card.querySelector(".dp-thumb")!.setAttribute("aria-label", `Open: ${title}`);
       ctx.ui.mountMarkdown(card.querySelector<HTMLElement>(".dp-card-title")!, { text: doc.revealed ? title : "Check your understanding" }, { signal: AbortSignal.any([signal, scope.signal]) });
       grid.append(card);

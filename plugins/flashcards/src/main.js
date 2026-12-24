@@ -499,6 +499,10 @@ export function activate(ctx) {
   registrations.push(ctx.registerView({ id: 'library', name: 'Flashcards', mount: mountLibrary }));
   registrations.push(ctx.registerAction({ id: 'open', name: 'Flashcards', icon: flashcardsIcon, run: () => ctx.app.openView('library') }));
   registrations.push(ctx.placeAction({ id: 'open-sidebar', actionId: 'open', location: 'sidebar' }));
+  if (ctx.registerHomeShortcut) registrations.push(ctx.registerHomeShortcut({ id: 'due', run: () => ctx.app.openView('library'), async load() {
+    const { due } = (await ctx.call('get-state')).statistics, today = due[0].count + due[1].count;
+    return today ? { title: 'Review flashcards', detail: `${today} due today` } : null;
+  } }));
   registrations.push(ctx.registerSettings(mountSettings));
   registrations.push(ctx.onNotification(event => { if ((!event.pluginId || event.pluginId === ctx.manifest.id) && ['changed', 'batch-changed'].includes(event.topic)) void refresh(); }));
   registrations.push(ctx.onResync(() => { void refresh(); }));

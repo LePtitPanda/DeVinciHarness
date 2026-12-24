@@ -387,6 +387,12 @@ function activate(ctx) {
       deadlines, hiddenDeadlines, deadlineError, group: group || '',
     };
   });
+  // The tablet Home's exam card; unlike the overview it never waits for Moodle.
+  ctx.handle('next-exam', async () => {
+    const now = ics.localStamp(), later = ics.localStamp(new Date(Date.now() + 30 * 86400e3));
+    const exam = ics.between(await schedule(), now, later).find((e) => e.exam);
+    return exam ? { title: exam.title, start: exam.start } : null;
+  });
   // Flashcards "Generate from course": courses that have (or had) an exam; the rest are mostly noise.
   ctx.handle('exam-courses', async () => {
     const now = ics.localStamp(), byCode = new Map();

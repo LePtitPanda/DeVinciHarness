@@ -98,6 +98,7 @@ import { readPluginProblemSubmission, pluginProblemById } from "@/src/core";
 import { ThinkingCard, ProblemCard, type PracticeThinkingData } from "@/components/practice-cards";
 import { GraphContextCard, type GraphContextData } from "@/components/graph-context-card";
 import { TopBar } from "@/components/top-bar";
+import { HANDWRITING_PLUGIN, HandwritingContext, handwritingAction, TabletSlot } from "@/components/tablet";
 import { PluginSessionTopBarActions } from "@/components/plugin-chrome";
 import { usePluginShortcutPage } from "@/components/plugin-shortcuts";
 import { createPluginSessionActionContext, type PluginSessionViewInput } from "@/src/core";
@@ -1656,6 +1657,11 @@ export function Chat({
 
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
 
+	// The touch layout's Write buttons open the same drawing page as the header's Draw.
+	const { snapshot: pluginSnapshot } = usePlugins();
+	const draw = handwritingAction(pluginSnapshot.plugins);
+	const write = draw && (() => { void pluginManager?.runAction(HANDWRITING_PLUGIN, draw, captureActionContext); });
+
 	const sessionControl = useRef({ captureActionContext, submitFromPlugin, catalog, selectedModel });
 	useLayoutEffect(() => { sessionControl.current = { captureActionContext, submitFromPlugin, catalog, selectedModel }; });
 	useEffect(() => {
@@ -1696,6 +1702,7 @@ export function Chat({
 	}, [surfaceTarget, chatId, kind]);
 
 	return (
+		<HandwritingContext.Provider value={write}>
 		<ChatActionsContext.Provider
 			value={{
 				chatId,
@@ -1850,6 +1857,7 @@ export function Chat({
 					) : (
 						<PhaseChip phase={phases.at(-1) ?? "probe"} />
 					)}
+					<TabletSlot name="header" />
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 				</TopBar>
 
@@ -2359,6 +2367,7 @@ export function Chat({
 			}}
 		/>
 		</ChatActionsContext.Provider>
+		</HandwritingContext.Provider>
 	);
 }
 

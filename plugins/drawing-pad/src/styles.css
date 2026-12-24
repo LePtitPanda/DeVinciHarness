@@ -73,3 +73,4 @@
   .dp-top .dp-text span { display: none; } .dp-top .dp-text { padding: 0 12px; } .dp-hint { top: auto; bottom: 132px; max-width: calc(100% - 28px); }
 }
 @media (prefers-reduced-motion: reduce) { .dp-question svg { transition: none; } }
+.dp-chooser { height: 70dvh; overflow: auto; }

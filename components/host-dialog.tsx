@@ -68,7 +68,8 @@ function OpenHostDialog({
 		const fields = visual.querySelectorAll<HTMLElement>(
 			"input:not([type]), input[type='text'], input[type='search'], input[type='email'], input[type='url'], input[type='tel'], input[type='password'], input[type='number'], textarea, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']",
 		);
-		for (const field of fields) {
+		// On the touch layout a focused field pops the keyboard over the dialog.
+		if (!document.documentElement.hasAttribute("data-lh-tablet")) for (const field of fields) {
 			if (field.matches("[readonly], [aria-readonly='true']") || !controller.isElementEligible(field)) continue;
 			field.focus({ preventScroll: true });
 			return;

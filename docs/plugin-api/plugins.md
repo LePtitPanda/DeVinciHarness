@@ -16,6 +16,7 @@
 - [PluginFrontendContext](#pluginfrontendcontext)
 - [PluginFrontendModule](#pluginfrontendmodule)
 - [PluginGraphFileData](#plugingraphfiledata)
+- [PluginHomeShortcut](#pluginhomeshortcut)
 - [PluginInference](#plugininference)
 - [PluginInferenceOptions](#plugininferenceoptions)
 - [PluginInferenceRequest](#plugininferencerequest)
@@ -667,6 +668,7 @@ export interface PluginFrontendContext {
     registerView(view: PluginView): () => void;
     registerAction(action: PluginAction): () => void;
     placeAction(placement: PluginActionPlacement): () => void;
+    registerHomeShortcut(shortcut: PluginHomeShortcut): () => void;
     refreshActions(): void;
     registerSubmissionInterceptor(definition: PluginSubmissionInterceptor): () => void;
     refreshSubmissions(): void;
@@ -702,7 +704,7 @@ export interface PluginFrontendContext {
 }
 ```
 
-**Related types:** [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginSessions](plugin-sessions.md#pluginsessions), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
+**Related types:** [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginHomeShortcut](plugins.md#pluginhomeshortcut), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginSessions](plugin-sessions.md#pluginsessions), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -712,6 +714,7 @@ export interface PluginFrontendContext {
 - [registerView](#pluginfrontendcontext-registerview)
 - [registerAction](#pluginfrontendcontext-registeraction)
 - [placeAction](#pluginfrontendcontext-placeaction)
+- [registerHomeShortcut](#pluginfrontendcontext-registerhomeshortcut)
 - [refreshActions](#pluginfrontendcontext-refreshactions)
 - [registerSubmissionInterceptor](#pluginfrontendcontext-registersubmissioninterceptor)
 - [refreshSubmissions](#pluginfrontendcontext-refreshsubmissions)
@@ -808,6 +811,20 @@ placeAction(placement: PluginActionPlacement): () => void;
 | Parameter | Type |
 | --- | --- |
 | `placement` | `PluginActionPlacement` |
+
+**Returns:** `() => void`.
+
+### PluginFrontendContext registerHomeShortcut
+
+Offer a card on the touch layout's Home. Invalid/duplicate IDs throw. Returns unregister.
+
+```ts
+registerHomeShortcut(shortcut: PluginHomeShortcut): () => void;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `shortcut` | `PluginHomeShortcut` |
 
 **Returns:** `() => void`.
 
@@ -1258,6 +1275,63 @@ Raw versioned metadata rather than a second plugin-specific schema.
 ```ts
 "format.json": unknown;
 ```
+
+## PluginHomeShortcut
+
+Public SDK type, exported as `PluginHomeShortcut`. Import with `import type`; the SDK has no runtime exports.
+
+One card on the touch layout's Home ("18 flashcards due"). Other layouts do
+not show it, so never put the only way to reach something here.
+
+```ts
+export interface PluginHomeShortcut {
+    id: string;
+    load(signal: AbortSignal): Promise<{
+        title: string;
+        detail?: string;
+    } | null>;
+    run(): void;
+}
+```
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [id](#pluginhomeshortcut-id)
+- [load](#pluginhomeshortcut-load)
+- [run](#pluginhomeshortcut-run)
+
+### PluginHomeShortcut id
+
+```ts
+id: string;
+```
+
+### PluginHomeShortcut load
+
+Asked each time Home opens. Return null when there is nothing to offer now.
+
+```ts
+load(signal: AbortSignal): Promise<{
+    title: string;
+    detail?: string;
+} | null>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `signal` | `AbortSignal` |
+
+**Returns:** `Promise<{         title: string;         detail?: string;     } \| null>`.
+
+### PluginHomeShortcut run
+
+Open the matching view or session.
+
+```ts
+run(): void;
+```
+
+**Returns:** `void`.
 
 ## PluginInference
 

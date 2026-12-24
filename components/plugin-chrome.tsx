@@ -5,6 +5,7 @@ import { EllipsisIcon, PuzzleIcon } from "lucide-react";
 import type { PluginAction, PluginActionContext } from "@/src/core";
 import type { FrontendPlugin } from "@/components/plugin-manager";
 import { usePlugins } from "@/components/plugins";
+import { useTablet } from "@/components/tablet";
 import { useSidebar } from "@/components/sidebar";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import { MenuShell } from "@/components/menu-shell";
@@ -40,7 +41,7 @@ export function pluginActionDisabled(action: PluginAction, context: PluginAction
 	catch { return true; }
 }
 
-function ActionIcon({ action }: { action: PluginAction }) {
+export function ActionIcon({ action }: { action: PluginAction }) {
 	return action.icon
 		? <span aria-hidden="true" className="inline-flex size-4 shrink-0 items-center justify-center [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: action.icon }} />
 		: <PuzzleIcon aria-hidden="true" className="size-4 shrink-0" />;
@@ -128,6 +129,7 @@ export function PluginSessionTopBarActions({ readContext, captureContext, refres
 
 export function PluginTopBarActions({ context, captureContext }: { context: Extract<PluginActionContext, { placement: "top-bar" }>; captureContext?: () => PluginActionContext | undefined }) {
 	const { snapshot } = usePlugins();
+	const tablet = useTablet();
 	const actions = placedPluginActions(snapshot.plugins, context);
 	const root = useRef<HTMLDivElement>(null);
 	const probes = useRef<HTMLDivElement>(null);
@@ -158,8 +160,10 @@ export function PluginTopBarActions({ context, captureContext }: { context: Extr
 				available -= width + (parseFloat(css.marginLeft) || 0) + (parseFloat(css.marginRight) || 0);
 			}
 			// Long titles may truncate, but never take the only overflow trigger's slot.
-			if (title) available -= Math.min(title.scrollWidth, Math.max(0, available - 36));
 			const widths = Array.from(probes.current!.children).map(child => child.getBoundingClientRect().width);
+			// The touch layout has no shortcuts: there the first action (Draw) outranks a long title too.
+			const kept = tablet ? (widths[0] ?? 0) + (widths.length > 1 ? 40 : 0) : 36;
+			if (title) available -= Math.min(title.scrollWidth, Math.max(0, available - kept));
 			setVisible(fitPluginTopBarActions(widths, Math.max(36, available)));
 		};
 		measure();
@@ -169,7 +173,7 @@ export function PluginTopBarActions({ context, captureContext }: { context: Extr
 		window.addEventListener("resize", measure);
 		void document.fonts?.ready.then(measure);
 		return () => { active = false; observer?.disconnect(); window.removeEventListener("resize", measure); };
-	}, [signature]);
+	}, [signature, tablet]);
 
 	useEffect(() => {
 		if (!excess.length) setMenuOpen(false);

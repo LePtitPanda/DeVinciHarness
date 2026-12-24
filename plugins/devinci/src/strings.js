@@ -2,7 +2,7 @@
 export const STRINGS = {
   en: {
     loading: 'Loading…', saved: 'Saved', chat: 'Ask anything', chatPh: 'Any question… (e.g. why is a determinant zero when two rows are equal?)', study: 'What do you want to study?', studyPh: 'I want to study… (e.g. matrices for the Algèbre linéaire exam)',
-    exams: 'Upcoming exams', noExams: 'No exams found. Import your schedule in Settings → De Vinci.', revise: 'Revise', practise: 'Practise', laterExams: (n) => `Show ${n} later exam${n > 1 ? 's' : ''}`, hideLater: 'Hide later exams', noExamsSoon: 'No exams in the next 30 days.',
+    examOn: 'Exam', exams: 'Upcoming exams', noExams: 'No exams found. Import your schedule in Settings → De Vinci.', revise: 'Revise', practise: 'Practise', laterExams: (n) => `Show ${n} later exam${n > 1 ? 's' : ''}`, hideLater: 'Hide later exams', noExamsSoon: 'No exams in the next 30 days.',
     today: 'today', tomorrow: 'tomorrow', inDays: (d) => `in ${d} days`,
     deadlines: (g) => `Moodle deadlines (30 days${g ? `, group ${g}` : ''})`, noDeadlines: 'Nothing due, or Moodle is not connected.',
     hiddenFor: (n) => `${n} hidden for other groups/campuses (show)`,
@@ -33,7 +33,7 @@ export const STRINGS = {
   },
   fr: {
     loading: 'Chargement…', saved: 'Enregistré', chat: 'Pose une question', chatPh: 'N’importe quelle question… (ex. pourquoi un déterminant est nul quand deux lignes sont égales ?)', study: 'Que veux-tu réviser ?', studyPh: 'Je veux étudier… (ex. les matrices pour l’examen d’Algèbre linéaire)',
-    exams: 'Examens à venir', noExams: 'Aucun examen. Importe ton emploi du temps dans Paramètres → De Vinci.', revise: 'Réviser', practise: 'S’entraîner', laterExams: (n) => (n > 1 ? `Voir les ${n} examens suivants` : 'Voir l’examen suivant'), hideLater: 'Masquer les examens suivants', noExamsSoon: 'Aucun examen dans les 30 prochains jours.',
+    examOn: 'Examen', exams: 'Examens à venir', noExams: 'Aucun examen. Importe ton emploi du temps dans Paramètres → De Vinci.', revise: 'Réviser', practise: 'S’entraîner', laterExams: (n) => (n > 1 ? `Voir les ${n} examens suivants` : 'Voir l’examen suivant'), hideLater: 'Masquer les examens suivants', noExamsSoon: 'Aucun examen dans les 30 prochains jours.',
     today: 'aujourd’hui', tomorrow: 'demain', inDays: (d) => `dans ${d} jours`,
     deadlines: (g) => `Rendus Moodle (30 jours${g ? `, groupe ${g}` : ''})`, noDeadlines: 'Rien à rendre, ou Moodle n’est pas connecté.',
     hiddenFor: (n) => `${n} masqués (autres groupes/campus) — afficher`,

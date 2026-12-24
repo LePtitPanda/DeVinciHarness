@@ -4,6 +4,8 @@ import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "
 import type { ViewReaderRef } from "./session-view-readers";
 import { ChevronRightIcon, ImageIcon, XIcon } from "lucide-react";
 import { ToolContentResponse } from "@/components/ai-elements/message";
+import { flushSync } from "react-dom";
+import { TypingTools, useTablet, WriteOrType } from "@/components/tablet";
 import { Button } from "@/components/ui/button";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
@@ -90,7 +92,13 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 	};
 	const custom = useRef(customInput); custom.current = customInput;
 	const ws = !!customInput?.workspace;
+	const tablet = useTablet();
+	const [typeChosen, setTypeChosen] = useState(false);
+	const inputRef = useRef<HTMLDivElement>(null);
 	const thinking = customInput ? customInput.thinking : nativeThinking;
+	// The touch layout shows no keyboard until Type is chosen; plugin editors keep their own field.
+	const typing = !tablet || !!customInput || typeChosen || thinking !== "" || images.length > 0;
+	const startTyping = () => { flushSync(() => { setTypeChosen(true); }); inputRef.current?.focus(); };
 	const setThinking = (value: string) => { if (custom.current) custom.current.onThinkingChange(value); else setNativeThinking(value); };
 	// Ref MIRRORS the field ("nothing gets lost", the question-dock
 	// discipline): a submit resuming after `await finishDictation()` reads
@@ -179,7 +187,10 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 
 			{/* The learner's half: Enter SENDS (owner round 2, 2026-10-05);
 			    Shift+Enter makes a newline — less to decide about. */}
+			{!typing && <WriteOrType onType={startTyping} />}
+			{!typing && hasPendingInput && <div className="flex justify-end p-1.5"><Button type="button" disabled={compactionRunning || preparing} onClick={() => submit()} className="px-5">Submit thinking</Button></div>}
 			<div
+				hidden={!typing}
 				data-testid="practice-thinking-field"
 				onDragOver={customInput ? undefined : (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
 				onDrop={customInput ? undefined : (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); addFiles(e.dataTransfer.files); }}
@@ -203,6 +214,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 					</div>
 				)}
 				<PathInput
+					ref={inputRef}
 					onPaste={customInput ? undefined : (e) => {
 						const files = [...e.clipboardData.files].filter(file => IMAGE_TYPES.has(file.type));
 						if (!files.length) return;
@@ -253,7 +265,7 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 								</button>
 							</>
 						)}
-						<span aria-hidden>{compactionRunning ? "compacting session…" : ws ? "↵ sends · ⇧↵ newline · ▶ Run in the editor sends your code to the AI" : "↵ submits · ⇧↵ newline"}</span>
+						{tablet ? <TypingTools canWrite={!customInput} /> : <span aria-hidden>{compactionRunning ? "compacting session…" : ws ? "↵ sends · ⇧↵ newline · ▶ Run in the editor sends your code to the AI" : "↵ submits · ⇧↵ newline"}</span>}
 					</span>
 					<Button
 						type="button"

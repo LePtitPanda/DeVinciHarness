@@ -230,6 +230,15 @@ export interface PluginAction {
 	 * is captured once before invocation and remains detached across awaits. */
 	run(context: PluginActionContext): void | Promise<void>;
 }
+/** One card on the touch layout's Home ("18 flashcards due"). Other layouts do
+ * not show it, so never put the only way to reach something here. */
+export interface PluginHomeShortcut {
+	id: string;
+	/** Asked each time Home opens. Return null when there is nothing to offer now. */
+	load(signal: AbortSignal): Promise<{ title: string; detail?: string } | null>;
+	/** Open the matching view or session. */
+	run(): void;
+}
 /** Registration alone never creates chrome. Each placement is explicit. */
 export type PluginActionPlacement =
 	| { id: string; actionId: string; location: "sidebar" | "graph" }
@@ -292,6 +301,8 @@ export interface PluginFrontendContext {
 	/** Place an already registered action in explicit host chrome. Invalid targets
 	 * or duplicate placement IDs throw. Returns unregister for this placement only. */
 	placeAction(placement: PluginActionPlacement): () => void;
+	/** Offer a card on the touch layout's Home. Invalid/duplicate IDs throw. Returns unregister. */
+	registerHomeShortcut(shortcut: PluginHomeShortcut): () => void;
 	/** Explicitly notify the host when dynamic action enabled state changes. */
 	refreshActions(): void;
 	/** Register learner-input preparation under this plugin's identity. Invalid or

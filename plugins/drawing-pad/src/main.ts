@@ -2,7 +2,7 @@ import type { PluginAction, PluginActionContext, PluginFrontendContext, PluginSe
 import { element, message } from "./dom.ts";
 import { ICONS } from "./icons.ts";
 import { mountLibrary } from "./library.ts";
-import { occurrenceKey, type Doc } from "./model.ts";
+import { occurrenceKey, parsePage, type Doc } from "./model.ts";
 import { mountPad, type Pad } from "./pad.ts";
 import { pictures } from "./paint.ts";
 import { questionFor, startingPick } from "./question.ts";
@@ -85,6 +85,19 @@ export async function activate(ctx: PluginFrontendContext): Promise<void> {
   } });
   ctx.registerAction({ id: "open-pages", name: "Pages", icon: ICONS.pages, run() { wanted = undefined; ctx.app.openView("pages"); } });
   ctx.placeAction({ id: "sidebar-pages", actionId: "open-pages", location: "sidebar" });
+  // The tablet's Attach menu: choose a page, and the app receives it as pictures.
+  ctx.registerAction({ id: "attach-page", name: "Attach a drawn page", run() {
+    const dialog = ctx.ui.openDialog({ title: "Attach a drawn page", content(container, signal) {
+      container.classList.add("dp-chooser");
+      mountLibrary(container, ctx, signal, doc => {
+        void ctx.call<{ pages: unknown[] }>("get", { id: doc.id }).then(value => {
+          const files = value.pages.map(parsePage).flatMap(page => pictures(page)).map((picture, i) =>
+            new File([Uint8Array.from(atob(picture.data), c => c.charCodeAt(0))], `Drawn page ${i + 1}.png`, { type: picture.mimeType }));
+          dialog.dispose(); if (files.length) (window as { onlhpages?: (files: File[]) => void }).onlhpages?.(files);
+        }).catch(report);
+      }, true);
+    } }, { signal: ctx.signal });
+  } });
   // Plugin-owned editors submit themselves; an added page rides along as thinking.
   ctx.registerSubmissionInterceptor({ id: "drawing", intercept(input, context) {
     const item = attached.get(context.sessionId), mine = item?.book.doc.question.occurrence;

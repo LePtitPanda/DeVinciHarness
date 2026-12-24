@@ -274,6 +274,10 @@ export function activate(ctx) {
     if (s.language !== lang) { try { localStorage.setItem(LANG_KEY, s.language); location.reload(); } catch { /* storage blocked: stay as is */ } }
     if (s.school) {
       ctx.placeAction({ id: 'home-sidebar', actionId: 'open-home', location: 'sidebar' });
+      ctx.registerHomeShortcut?.({
+        id: 'next-exam', run: () => ctx.app.openView('home'),
+        load: async () => { const exam = await ctx.call('next-exam'); return exam && { title: exam.title, detail: `${t('examOn')} ${fmtDay(exam.start)} ${exam.start.slice(11)} · ${when(exam.start)}` }; },
+      });
       ctx.placeAction({ id: 'timetable-sidebar', actionId: 'open-timetable', location: 'sidebar' });
     }
     if (!s.setupDone) runOnboarding(ctx, el, s);

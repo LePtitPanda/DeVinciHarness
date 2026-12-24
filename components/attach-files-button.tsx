@@ -2,7 +2,9 @@
 
 import { cloneElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { PaperclipIcon } from "lucide-react";
+import { CameraIcon, FilesIcon, FileTextIcon, PaperclipIcon, PlusIcon } from "lucide-react";
+import { usePlugins } from "@/components/plugins";
+import { HANDWRITING_PLUGIN, useTablet } from "@/components/tablet";
 import { directoryReferencePath, quoteFilePath } from "@/src/core";
 import { Hint } from "@/components/ui/hint";
 import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
@@ -46,7 +48,9 @@ const noSubscribe = () => () => {};
 /** The bridge is fixed for the window's life; the server render is always
  *  the browser case, so hydration never mismatches. */
 function useDesktopPaths(): boolean {
-	return useSyncExternalStore(noSubscribe, () => Boolean(window.lh?.getPathForFile), () => false);
+	const tablet = useTablet(); // There the files are copied in: see attachFiles.
+	const bridge = useSyncExternalStore(noSubscribe, () => Boolean(window.lh?.getPathForFile), () => false);
+	return tablet || bridge;
 }
 
 /** The choice menu owns Escape with the same layer law as MenuShell, while
@@ -72,6 +76,14 @@ function AttachmentPopup({ anchorRef, rootRef, open, close, children }: {
 	</InteractionLayerOwner.Provider>, portal);
 }
 
+declare global {
+	interface Window { /** Set while the learner chooses a drawn page to attach. */ onlhpages?: (files: File[]) => void }
+}
+function AttachChoice({ icon, title, detail, onClick }: { icon: ReactElement; title: string; detail: string; onClick: () => void }) {
+	return <button type="button" role="menuitem" onClick={onClick} className="flex w-72 items-center gap-3.5 rounded-lg px-3.5 py-2 text-left hover:bg-accent">
+		{icon}<span><span className="block">{title}</span><span className="block text-sm text-muted-foreground">{detail}</span></span></button>;
+}
+
 /**
  * The attach button (issue #285): the picker's twin of a file drop — files
  * stay where they are and only their quoted paths enter the draft, at the
@@ -90,6 +102,31 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 	const choosingFolder = useRef(false);
 	const [open, setOpen] = useState(false);
 	const [notice, setNotice] = useState("");
+	const tablet = useTablet();
+	const cameraRef = useRef<HTMLInputElement>(null);
+	const { manager, snapshot } = usePlugins();
+	const drawnPage = tablet ? snapshot.plugins.find(plugin => plugin.info.id === HANDWRITING_PLUGIN && plugin.phase === "active")?.actions.find(action => action.id === "attach-page") : undefined;
+	/** Android files have no path the server can read: it keeps a copy and names it. */
+	const attachFiles = async (files: readonly File[]) => {
+		const editor = editorRef.current;
+		if (!files.length) return;
+		setNotice("Copying…");
+		try {
+			const form = new FormData();
+			for (const file of files) form.append("files", file);
+			const reply = await fetch("/api/attachments", { method: "POST", body: form });
+			const body = await reply.json() as { paths?: string[]; error?: string };
+			if (!reply.ok || !body.paths) throw new Error(body.error);
+			if (editor?.isConnected && editor === editorRef.current) editor.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: body.paths }));
+			setNotice("");
+		} catch (error) { setNotice(error instanceof Error && error.message ? error.message : "Could not attach the file. Try again."); }
+	};
+	const attachDrawnPage = () => {
+		setOpen(false);
+		if (drawnPage) void manager?.runAction(HANDWRITING_PLUGIN, drawnPage, () => ({ placement: "sidebar", surface: "sidebar" }));
+		// The page chooser answers with the files, once; a newer choice replaces this one.
+		window.onlhpages = files => { window.onlhpages = undefined; void attachFiles(files); };
+	};
 	const [placement, setPlacement] = useState<ReturnType<typeof attachmentPopupPlacement> | null>(null);
 	const positioned = placement !== null;
 	// Like MenuShell, portal to body with viewport-capped, reanchored placement.
@@ -141,7 +178,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 		finally { choosingFolder.current = false; }
 	};
 	return (
-		<div className="relative shrink-0"
+		<div className="lh-attach relative shrink-0"
 			onBlur={(event) => { if (isInteractionScopeEligible(popupRef.current ?? buttonRef.current, controller) && !event.currentTarget.contains(event.relatedTarget) && !popupRef.current?.contains(event.relatedTarget)) setOpen(false); }}>
 			<input
 				ref={pickerRef}
@@ -150,12 +187,15 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 				hidden
 				data-testid="attach-files-input"
 				onChange={(e) => {
+					if (tablet) { void attachFiles(Array.from(e.currentTarget.files ?? [])); e.currentTarget.value = ""; return; }
 					const resolve = window.lh?.getPathForFile;
 					const { paths } = resolve ? pathsForFiles(Array.from(e.currentTarget.files ?? []), resolve) : { paths: [] };
 					if (paths.length > 0) editorRef.current?.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
 					e.currentTarget.value = ""; // allow re-picking the same file
 				}}
 			/>
+			{tablet && <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden data-testid="attach-photo-input"
+				onChange={(e) => { void attachFiles(Array.from(e.currentTarget.files ?? [])); e.currentTarget.value = ""; }} />}
 			<Hint label={desktop ? "Attach files or a folder" : BROWSER_NOTICE}>
 				<button
 					ref={buttonRef}
@@ -168,7 +208,7 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 					onClick={() => { if (desktop) { setNotice(""); setOpen(!open); } }}
 					className="flex size-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
 				>
-					<PaperclipIcon className="size-4" />
+					{tablet ? <PlusIcon className="size-4" /> : <PaperclipIcon className="size-4" />}
 				</button>
 			</Hint>
 			{(open || notice) && <AttachmentPopup anchorRef={buttonRef} rootRef={popupRef} open={open} close={() => setOpen(false)}><div ref={popupRef} role={open ? "menu" : "status"}
@@ -182,7 +222,11 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
 					const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : event.key === "ArrowDown" ? (index + 1) % buttons.length : event.key === "ArrowUp" ? (index - 1 + buttons.length) % buttons.length : -1;
 					if (next >= 0) { event.preventDefault(); buttons[next]?.focus(); }
 				}}>
-				{open ? <>
+				{open ? tablet ? <>
+					<AttachChoice icon={<FileTextIcon />} title="Files" detail="PDF, images, code, notes" onClick={() => { setOpen(false); pickerRef.current?.click(); }} />
+					<AttachChoice icon={<CameraIcon />} title="Take a photo" detail="Of your notes or an exercise" onClick={() => { setOpen(false); cameraRef.current?.click(); }} />
+					{drawnPage && <AttachChoice icon={<FilesIcon />} title="A drawn page" detail="From Pages" onClick={attachDrawnPage} />}
+				</> : <>
 					<button type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"
 						onClick={() => { setOpen(false); pickerRef.current?.click(); }}>Files</button>
 					<button type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"

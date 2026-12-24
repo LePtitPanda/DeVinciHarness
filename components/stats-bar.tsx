@@ -1,5 +1,7 @@
 "use client";
 
+import { createPortal } from "react-dom";
+import { useTablet, useTabletSlot } from "@/components/tablet";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { CLAUDE_CODE_PROVIDER, sessionCacheHitRate, subscriptionLabels, subscriptionLabel, type cliContextWindowOf, type SessionPricing, type TurnUsage } from "@/src/core";
 import { formatTokens, formatUsd, planCostLabel, planWindows, prettyModel } from "@/components/usage-format";
@@ -96,27 +98,10 @@ export function StatsBar({
 	const cliBilled = turns.some((turn) => turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`));
 	const costLabel = planCostLabel(pricedCount > 0 ? cost : null, cliBilled ? [...providers, "CLI"] : providers, undefined, pricing?.planUsage);
 
-	return (
-		<div
-			data-testid="stats-bar"
-			// pointer-events-auto: the sticky composer wrapper is pointer-events-none
-			// (so its transparent gradient area never blocks scrolling) — this row
-			// must re-enable events or every control on it is dead (the model-
-			// control wave caught this live: buttons rendered, clicks never landed).
-			className="pointer-events-auto relative flex items-center justify-between gap-3 px-3 pt-2 text-xs text-muted-foreground"
-		>
-			{/* The summary button + its popover: the popover anchors to this
-			    wrapper, CENTERED over the button itself (owner, stats round 2)
-			    — not over the whole bar row, which made it line up oddly. The
-			    outside-close ref anchors HERE too (owner, round 3): on the whole
-			    bar it wrapped the model control, so clicking model/thinking never
-			    counted as outside — the asymmetry the owner observed. */}
-			{/* The leading slot (2026-10-04): the leftmost control surface —
-			    the home composer's mode switch. */}
-			{leadingSlot}
-			{/* The left side: the session-data summary — only once a session
-			    exists (turns). Pre-chat renders nothing (see the header). */}
-			{(chatId || turns.length > 0) && (
+	const tablet = useTablet();
+	const headerSlot = useTabletSlot("header");
+	const micSlot = useTabletSlot("mic");
+	const summary = (chatId || turns.length > 0) && (
 			<div ref={barRef} className="relative">
 				{/* No tooltip — the numbers describe themselves and the popover
 			    speaks on click (owner, subtlety round 2026-09-25). */}
@@ -203,7 +188,37 @@ export function StatsBar({
 					</div>
 				)}
 			</div>
-			)}
+	);
+	const model = <ModelControl chatId={chatId} onModelChange={modelChanged} />;
+	// The touch layout has no row here: the numbers and the model sit in the
+	// lesson's header, the microphone inside the field it fills.
+	if (tablet) return <>
+		{dictationSlot && (micSlot ? createPortal(dictationSlot, micSlot) : <div className="pointer-events-auto flex justify-end pt-2">{dictationSlot}</div>)}
+		{headerSlot ? createPortal(<>{summary}{model}</>, headerSlot)
+			: <div data-testid="stats-bar" className="pointer-events-auto flex items-center justify-between gap-3 pb-2">{leadingSlot ?? <span />}{model}</div>}
+	</>;
+
+	return (
+		<div
+			data-testid="stats-bar"
+			// pointer-events-auto: the sticky composer wrapper is pointer-events-none
+			// (so its transparent gradient area never blocks scrolling) — this row
+			// must re-enable events or every control on it is dead (the model-
+			// control wave caught this live: buttons rendered, clicks never landed).
+			className="pointer-events-auto relative flex items-center justify-between gap-3 px-3 pt-2 text-xs text-muted-foreground"
+		>
+			{/* The summary button + its popover: the popover anchors to this
+			    wrapper, CENTERED over the button itself (owner, stats round 2)
+			    — not over the whole bar row, which made it line up oddly. The
+			    outside-close ref anchors HERE too (owner, round 3): on the whole
+			    bar it wrapped the model control, so clicking model/thinking never
+			    counted as outside — the asymmetry the owner observed. */}
+			{/* The leading slot (2026-10-04): the leftmost control surface —
+			    the home composer's mode switch. */}
+			{leadingSlot}
+			{/* The left side: the session-data summary — only once a session
+			    exists (turns). Pre-chat renders nothing (see the header). */}
+			{summary}
 			{/* The middle slot: dictation (owner, 2026-09-17). flex-1 lets the
 			    meter expand into the row's free width; justify-center keeps the
 			    lone idle mic button visually centered. */}
@@ -213,7 +228,7 @@ export function StatsBar({
 			{/* The model + thinking control — one controller for the conversation
 			    agents (prober/teacher); the record's `turns` above still folds
 			    the ACTUAL models billed, regardless of what the picker says. */}
-			<ModelControl chatId={chatId} onModelChange={modelChanged} />
+			{model}
 		</div>
 	);
 }

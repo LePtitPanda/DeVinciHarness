@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ViewReaderRef, NativeQuestionViewState } from "./session-view-readers";
 import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
+import { flushSync } from "react-dom";
+import { TypingTools, useTablet, WriteOrType } from "@/components/tablet";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
@@ -282,6 +284,7 @@ function QuestionDockForm({
 	compactionRunning = false,
 	workingRef,
 }: Omit<QuestionDockProps, "expanded" | "onExpand" | "reveal">) {
+	const tablet = useTablet();
 	const kind = toolQuestionKind(toolName);
 	const controller = useOptionalInteractionLayers();
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -362,6 +365,14 @@ function QuestionDockForm({
 	// deliberate (the same number, the same meaning). The dock unmounts
 	// between questions, so each question starts fresh at 50.
 	const [confIdx, setConfIdx] = useState<number>(initialDraft?.confidenceIndex ?? DEFAULT_CONFIDENCE_INDEX);
+	// The touch layout shows no keyboard until Type is chosen (or text is already there).
+	const [typeChosen, setTypeChosen] = useState(false);
+	const answerInputRef = useRef<HTMLDivElement>(null);
+	const typing = !tablet || typeChosen || (qd.mode === "text" ? text : thinking) !== "";
+	const startTyping = () => {
+		flushSync(() => { setTypeChosen(true); }); // Focus inside the tap, or Android keeps the keyboard shut.
+		(qd.mode === "text" ? answerInputRef : thinkingRef).current?.focus();
+	};
 	const selectMode: SelectMode = qd.mode === "multi-select" ? "multi-select" : "single-select";
 
 	// The PRIMARY dictation input (owner, STT round 1): while a question
@@ -642,7 +653,7 @@ function QuestionDockForm({
 				)}
 
 				{qd.mode !== "text" && (
-					<div className="flex flex-col gap-2 pb-2" role={qd.mode === "multi-select" ? "group" : "radiogroup"}>
+					<div className="lh-options flex flex-col gap-2 pb-2" role={qd.mode === "multi-select" ? "group" : "radiogroup"}>
 						{qd.options.map((opt, i) => {
 							const isSel = sel.selected.has(i);
 							return (
@@ -818,7 +829,7 @@ function QuestionDockForm({
 								sel.dontKnow ? "text-muted-foreground/50" : "text-muted-foreground",
 							)}
 						>
-							Confidence
+							{tablet ? "How sure?" : "Confidence"}
 						</span>
 						<div
 							className={cn("relative h-4 min-w-0 flex-1", sel.dontKnow && "opacity-40")}
@@ -899,7 +910,15 @@ function QuestionDockForm({
 					submit();
 				}}
 			>
+				{!typing && (qd.mode === "text" ? <WriteOrType onType={startTyping} /> : null)}
+				{!typing && (qd.mode !== "text" || canSubmit) && (
+					<div className="flex items-center gap-2 p-1.5">
+						{qd.mode !== "text" && <><span className="min-w-0 flex-1 truncate pl-2 text-sm text-muted-foreground">Add your thinking</span><WriteOrType quiet onType={startTyping} /></>}
+						<Button type="submit" disabled={!canSubmit || compactionRunning || preparing} className="ml-auto px-5">Submit</Button>
+					</div>
+				)}
 				<div
+					hidden={!typing}
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
 					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
@@ -908,6 +927,7 @@ function QuestionDockForm({
 					</div>
 					{qd.mode === "text" ? (
 						<PathInput
+							ref={answerInputRef}
 							value={text}
 							onValueChange={(value) => {
 								answerTextRef.current = value;
@@ -973,9 +993,9 @@ function QuestionDockForm({
 						/>
 					)}
 					<div className="flex items-center justify-between gap-2 p-1">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
+						{tablet ? <TypingTools /> : <span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
 								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
-						</span>
+						</span>}
 						<Button
 							type="submit"
 							disabled={!canSubmit || compactionRunning || preparing}

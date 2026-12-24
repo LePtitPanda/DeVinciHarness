@@ -6,7 +6,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteSessionDialog } from "@/components/delete-session-dialog";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { DumbbellIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { TabletBack, useTablet } from "@/components/tablet";
+import { TabletRail } from "@/components/tablet-rail";
+import { HostDialog } from "@/components/host-dialog";
+import { DumbbellIcon, EllipsisIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon, XIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -104,6 +107,7 @@ export function useSidebar() {
 }
 
 export function SidebarProvider({ children }: { children: React.ReactNode }) {
+	const tablet = useTablet();
 	useEffect(() => {
 		const bridge = window.lh?.chatgpt;
 		if (!bridge) return;
@@ -138,12 +142,13 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		const off = window.lh?.onZoom?.(setZoomVar);
 		void window.lh?.getZoom?.().then(setZoomVar);
 
+		if (tablet) { setMounted(true); return; } // The lesson list slides over the page there: always start closed.
 		const stored = localStorage.getItem(STORAGE_KEY);
 		// Default: open (first run introduces the sidebar).
 		setOpen(stored === null ? true : stored === "1");
 		setMounted(true);
 		return () => off?.();
-	}, []);
+	}, [tablet]);
 
 	// Narrow-window auto-close/auto-restore (see SIDEBAR_AUTOCLOSE note):
 	// fires only on actual resizes — a boolean compare, no layout work.
@@ -170,10 +175,10 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			return;
 		}
 		setOpen((v) => {
-			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
+			if (!tablet) localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
-	}, [narrow, open]);
+	}, [narrow, open, tablet]);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -210,6 +215,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
  *  no popping in either direction. */
 export function SidebarToggle() {
 	const { open, toggle } = useSidebar();
+	if (useTablet()) return null; // The icon bar is always there.
 	return (
 		<span
 			className={cn(
@@ -402,7 +408,15 @@ export function RenameRow({ chat, onCommit, onCancel }: { chat: ChatListItem; on
 export type SessionKindFilter = "teach" | "all" | "practice";
 const KIND_FILTER_KEY = "lh:session-kind-filter";
 
+/** The touch layout's ⋯ next to a lesson: what a right-click opens elsewhere. */
+function RowWithOptions({ title, onOptions, children }: { title: string; onOptions?: (e: React.MouseEvent<HTMLButtonElement>) => void; children: React.ReactElement }) {
+	if (!onOptions) return children;
+	return <div className="flex items-center"><div className="min-w-0 flex-1">{children}</div>
+		<Button variant="ghost" size="icon" aria-label={`Options for ${title}`} onClick={onOptions}><EllipsisIcon className="size-5" /></Button></div>;
+}
+
 function SessionsSidebar() {
+	const tablet = useTablet();
 	const interactions = useInteractionLayers();
 	const { open, toggle } = useSidebar();
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
@@ -651,6 +665,212 @@ function SessionsSidebar() {
 		// freshness (S6) — no interval, nothing standing.
 	}, [open, pathname, refresh]);
 
+	const search = (
+					<span className="relative flex-1">
+						<Input
+							ref={searchRef}
+							data-testid="session-search"
+							value={query}
+							onChange={(e) => {
+								setQuery(e.target.value);
+								// The list reorders under the query every keystroke —
+								// a stale walk index would point at the wrong row.
+								setKbdIndex(null);
+							}}
+							// THE SEARCH OWNS THE WALK (owner, 2026-10-10 — the
+							// retired Alt+↑/↓/↵ cycle's successor): ↑/↓ cycle the
+							// filtered rows (wrap), Enter opens the walked row —
+							// or the FIRST match when nothing is walked (the
+							// quick-open pattern) — then blurs (focus returns to
+							// the app per the Enter law; the query stays for
+							// re-searching). Esc leaves the search (owner,
+							// keyboard wave): blur back to normal, and claim the
+							// key so the window Esc chain (dictation / abort)
+							// doesn't also fire.
+							onKeyDown={(e) => {
+								if (e.key === "Escape") {
+									if (!interactions.isElementEligible(e.currentTarget)) return;
+									interactions.claimEscape(e);
+									e.stopPropagation();
+									e.currentTarget.blur();
+									return;
+								}
+								// Modified keys belong to the surface (⇧↵ etc.).
+								if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+								const n = shown?.length ?? 0;
+								if (n === 0) return;
+								if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+									// The rows move, not the caret.
+									e.preventDefault();
+									const dir = e.key === "ArrowDown" ? 1 : -1;
+									setKbdIndex((i) =>
+										i === null || i >= n ? (dir === 1 ? 0 : n - 1) : (i + dir + n) % n,
+										);
+									return;
+								}
+								if (e.key === "Enter") {
+									const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
+									if (!target) return;
+									e.preventDefault();
+									router.push(`/chat/${target.id}`);
+									setKbdIndex(null);
+									e.currentTarget.blur();
+								}
+							}}
+							placeholder="Search…"
+							aria-label="Search sessions"
+							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60"
+						/>
+						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
+					</span>
+	);
+	const filter = (
+				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
+					{(["teach", "practice", "all"] as const).map((f) => (
+						<button
+							key={f}
+							type="button"
+							data-testid={`kind-filter-${f}`}
+							onClick={() => setFilter(f)}
+							className={cn(
+								"flex-1 rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
+								kindFilter === f
+									? "bg-accent text-foreground"
+									: "text-muted-foreground hover:text-foreground",
+							)}
+						>
+							{f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice"}
+						</button>
+					))}
+				</div>
+	);
+	const rows = (
+				<div ref={listRef} className="flex-1 overflow-y-auto p-2">
+					{shown === null ? (
+						<div className="px-2 py-4 text-xs text-muted-foreground">Loading…</div>
+					) : shown.length === 0 ? (
+						<div className="px-2 py-4 text-xs text-muted-foreground">
+							{query.trim() ? "No sessions match." : "No sessions yet."}
+						</div>
+					) : (
+						shown.map((c, i) =>
+							renamingId === c.id ? (
+								<RenameRow
+									key={c.id}
+									chat={c}
+									onCommit={(next) => void commitRename(c.id, next)}
+									onCancel={() => setRenamingId(null)}
+								/>
+							) : (
+								<RowWithOptions key={c.id} title={c.title} onOptions={tablet ? (e) => openContext(e, c) : undefined}><SessionRow
+									chat={c}
+									active={pathname === `/chat/${c.id}`}
+									kbdSelected={i === kbdIndex}
+									onOpen={() => {
+										setKbdIndex(null);
+										if (tablet) toggle();
+										router.push(`/chat/${c.id}`);
+									}}
+									onContextMenu={(e) => openContext(e, c)}
+								/></RowWithOptions>
+							),
+						)
+					)}
+				</div>
+	);
+	const overlays = <>
+				{/* The context menu (wave 6 + the extraction-UX redesign): the
+				    coverage block above, then exactly two management actions
+				    (owner ruling — no more). MenuShell owns placement/focus/arrow
+				    cycling; the dismissal effect above owns the contract. */}
+				{ctxChatId !== null && (
+					<MenuShell onClose={() => { setCtxChatId(null); return "closed"; }}
+						anchorRef={ctxAnchorRef}
+						testid="session-context-menu"
+						preferredSide="down"
+						menuClass="flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
+					>
+						{/* The two management actions first, then the extraction block
+						    (owner refinement round, 2026-09-24): Rename/Delete stay at the
+						    top, the coverage numbers + Extract affordance sit below the
+						    hairline — the block is info + a stateful affordance, the
+						    actions above it. Fetched on menu open (the block mounts WITH
+						    the menu); 409 = benign. Renders nothing on a failed read. */}
+						<button
+							type="button"
+							data-testid="ctx-rename"
+							onClick={() => {
+								setRenamingId(ctxChatId);
+								setCtxChatId(null);
+							}}
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
+						>
+							Rename
+						</button>
+						{/* Export as Markdown (owner, release polish 2026-10-06): the
+					    session-markdown engine's user-facing debut — same-origin
+						    anchor download; the route's Content-Disposition names the
+						    file. Sits with the management actions, above Delete (the
+						    destructive action stays last — the danger-fence law). */}
+						<button
+							type="button"
+							data-testid="ctx-export-md"
+							onClick={() => {
+								const chatId = ctxChatId;
+								setCtxChatId(null);
+								const a = document.createElement("a");
+								a.href = `/api/chats/${chatId}/markdown`;
+								a.download = ""; // the route's filename wins
+								document.body.appendChild(a);
+								a.click();
+								a.remove();
+							}}
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
+						>
+							Export as Markdown…
+						</button>
+						<button
+							type="button"
+							data-testid="ctx-delete"
+							onClick={() => {
+								const target = chats?.find((c) => c.id === ctxChatId);
+								if (target) setDeleting(target);
+								setCtxChatId(null);
+							}}
+							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+						>
+							Delete…
+						</button>
+						<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
+						<CoverageMenuBlock chatId={ctxChatId} />
+					</MenuShell>
+				)}
+
+				{/* The two-option delete dialog (wave 6) — portaled to body
+				    by the component itself, lives here for state locality. */}
+				<DeleteSessionDialog
+					chat={deleting}
+					onClose={() => setDeleting(null)}
+					onDeleted={onDeleted}
+				/>
+	</>;
+
+	if (tablet) return <>
+		<TabletRail onLessons={toggle} onSettings={() => openSettings()} />
+		<HostDialog open={open} onClose={() => { toggle(); return "closed"; }} aria-label="Lessons"
+			backdropProps={{ className: "lh-drawer-shade fixed inset-0" }}
+			frame={<div className="lh-drawer flex h-dvh w-[22.5rem] flex-col border-r bg-background" data-testid="lesson-drawer" />}>
+			<div className="flex items-center justify-between px-4 py-3">
+				<h2 className="font-title text-2xl">Lessons</h2>
+				<Button variant="ghost" size="icon" aria-label="Close" onClick={toggle}><XIcon className="size-5" /></Button>
+			</div>
+			<div className="mx-3 mb-3 flex">{search}</div>
+			{filter}
+			{rows}
+			{overlays}
+		</HostDialog>
+	</>;
+
 	return (
 		<aside
 			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
@@ -727,63 +947,7 @@ function SessionsSidebar() {
 				<div className="mx-3 mb-2 flex items-center gap-2">
 					<span className="text-xs uppercase tracking-widest text-muted-foreground/70">Sessions</span>
 					<Hint label="Search sessions" action="sessions-search" side="bottom">
-					<span className="relative flex-1">
-						<Input
-							ref={searchRef}
-							data-testid="session-search"
-							value={query}
-							onChange={(e) => {
-								setQuery(e.target.value);
-								// The list reorders under the query every keystroke —
-								// a stale walk index would point at the wrong row.
-								setKbdIndex(null);
-							}}
-							// THE SEARCH OWNS THE WALK (owner, 2026-10-10 — the
-							// retired Alt+↑/↓/↵ cycle's successor): ↑/↓ cycle the
-							// filtered rows (wrap), Enter opens the walked row —
-							// or the FIRST match when nothing is walked (the
-							// quick-open pattern) — then blurs (focus returns to
-							// the app per the Enter law; the query stays for
-							// re-searching). Esc leaves the search (owner,
-							// keyboard wave): blur back to normal, and claim the
-							// key so the window Esc chain (dictation / abort)
-							// doesn't also fire.
-							onKeyDown={(e) => {
-								if (e.key === "Escape") {
-									if (!interactions.isElementEligible(e.currentTarget)) return;
-									interactions.claimEscape(e);
-									e.stopPropagation();
-									e.currentTarget.blur();
-									return;
-								}
-								// Modified keys belong to the surface (⇧↵ etc.).
-								if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-								const n = shown?.length ?? 0;
-								if (n === 0) return;
-								if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-									// The rows move, not the caret.
-									e.preventDefault();
-									const dir = e.key === "ArrowDown" ? 1 : -1;
-									setKbdIndex((i) =>
-										i === null || i >= n ? (dir === 1 ? 0 : n - 1) : (i + dir + n) % n,
-										);
-									return;
-								}
-								if (e.key === "Enter") {
-									const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
-									if (!target) return;
-									e.preventDefault();
-									router.push(`/chat/${target.id}`);
-									setKbdIndex(null);
-									e.currentTarget.blur();
-								}
-							}}
-							placeholder="Search…"
-							aria-label="Search sessions"
-							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60"
-						/>
-						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
-					</span>
+					{search}
 					</Hint>
 				</div>
 
@@ -794,57 +958,9 @@ function SessionsSidebar() {
 				    Practice / All — the real modes first, "All" as the escape
 				    hatch on the right, mirroring the create-buttons above.
 				    Persisted client-side. */}
-				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
-					{(["teach", "practice", "all"] as const).map((f) => (
-						<button
-							key={f}
-							type="button"
-							data-testid={`kind-filter-${f}`}
-							onClick={() => setFilter(f)}
-							className={cn(
-								"flex-1 rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
-								kindFilter === f
-									? "bg-accent text-foreground"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							{f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice"}
-						</button>
-					))}
-				</div>
+				{filter}
 
-				<div ref={listRef} className="flex-1 overflow-y-auto p-2">
-					{shown === null ? (
-						<div className="px-2 py-4 text-xs text-muted-foreground">Loading…</div>
-					) : shown.length === 0 ? (
-						<div className="px-2 py-4 text-xs text-muted-foreground">
-							{query.trim() ? "No sessions match." : "No sessions yet."}
-						</div>
-					) : (
-						shown.map((c, i) =>
-							renamingId === c.id ? (
-								<RenameRow
-									key={c.id}
-									chat={c}
-									onCommit={(next) => void commitRename(c.id, next)}
-									onCancel={() => setRenamingId(null)}
-								/>
-							) : (
-								<SessionRow
-									key={c.id}
-									chat={c}
-									active={pathname === `/chat/${c.id}`}
-									kbdSelected={i === kbdIndex}
-									onOpen={() => {
-										setKbdIndex(null);
-										router.push(`/chat/${c.id}`);
-									}}
-									onContextMenu={(e) => openContext(e, c)}
-								/>
-							),
-						)
-					)}
-				</div>
+				{rows}
 
 					{/* Background agents (owner, sidebar round): the section is
 					    ALWAYS here — empty means empty (the header sits alone); it
@@ -871,80 +987,7 @@ function SessionsSidebar() {
 					</div>
 				</div>
 
-				{/* The context menu (wave 6 + the extraction-UX redesign): the
-				    coverage block above, then exactly two management actions
-				    (owner ruling — no more). MenuShell owns placement/focus/arrow
-				    cycling; the dismissal effect above owns the contract. */}
-				{ctxChatId !== null && (
-					<MenuShell onClose={() => { setCtxChatId(null); return "closed"; }}
-						anchorRef={ctxAnchorRef}
-						testid="session-context-menu"
-						preferredSide="down"
-						menuClass="flex w-52 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
-					>
-						{/* The two management actions first, then the extraction block
-						    (owner refinement round, 2026-09-24): Rename/Delete stay at the
-						    top, the coverage numbers + Extract affordance sit below the
-						    hairline — the block is info + a stateful affordance, the
-						    actions above it. Fetched on menu open (the block mounts WITH
-						    the menu); 409 = benign. Renders nothing on a failed read. */}
-						<button
-							type="button"
-							data-testid="ctx-rename"
-							onClick={() => {
-								setRenamingId(ctxChatId);
-								setCtxChatId(null);
-							}}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
-						>
-							Rename
-						</button>
-						{/* Export as Markdown (owner, release polish 2026-10-06): the
-					    session-markdown engine's user-facing debut — same-origin
-						    anchor download; the route's Content-Disposition names the
-						    file. Sits with the management actions, above Delete (the
-						    destructive action stays last — the danger-fence law). */}
-						<button
-							type="button"
-							data-testid="ctx-export-md"
-							onClick={() => {
-								const chatId = ctxChatId;
-								setCtxChatId(null);
-								const a = document.createElement("a");
-								a.href = `/api/chats/${chatId}/markdown`;
-								a.download = ""; // the route's filename wins
-								document.body.appendChild(a);
-								a.click();
-								a.remove();
-							}}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
-						>
-							Export as Markdown…
-						</button>
-						<button
-							type="button"
-							data-testid="ctx-delete"
-							onClick={() => {
-								const target = chats?.find((c) => c.id === ctxChatId);
-								if (target) setDeleting(target);
-								setCtxChatId(null);
-							}}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
-						>
-							Delete…
-						</button>
-						<div className="my-0.5 border-t border-border/60" aria-hidden="true" />
-						<CoverageMenuBlock chatId={ctxChatId} />
-					</MenuShell>
-				)}
-
-				{/* The two-option delete dialog (wave 6) — portaled to body
-				    by the component itself, lives here for state locality. */}
-				<DeleteSessionDialog
-					chat={deleting}
-					onClose={() => setDeleting(null)}
-					onDeleted={onDeleted}
-				/>
+				{overlays}
 			</aside>
 	);
 }
@@ -963,6 +1006,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				    after the content in the tree, but it's window-level so order only
 				    matters for the events it dispatches, never for DOM priority. */}
 				<KeyboardShortcuts />
+				<TabletBack />
 				<PluginWidgets />
 			</SettingsDialogProvider></InteractionLayersProvider>
 		</HostContentRootContext.Provider>
