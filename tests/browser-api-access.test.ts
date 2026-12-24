@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { NextRequest } from "next/server";
 import { proxy } from "../proxy.ts";
-import { browserAPIRefusal, browserHostAllowed, browserOnlyMode } from "../src/server/desktop-access.ts";
+import { apiRequestRefusal, browserAPIRefusal, browserHostAllowed, browserOnlyMode } from "../src/server/desktop-access.ts";
 
 const secret = "a".repeat(64);
 
@@ -115,6 +115,24 @@ describe("proxy", () => {
 			assert.equal(viaGateway.headers.get("x-middleware-next"), "1");
 			assert.equal(proxy(new NextRequest("http://127.0.0.1:3000/api/chats", { method: "POST" })).status, 403);
 		});
+	});
+});
+
+describe("Android cookie access", () => {
+	const android = { LH_DESKTOP_SERVER: "1", LH_DESKTOP_API_SECRET: secret, LH_ANDROID: "1" };
+	const url = "http://127.0.0.1:47615/api/chats";
+	const refusal = (init: RequestInit, env: Record<string, string | undefined> = android) => apiRequestRefusal(new Request(url, init), env);
+
+	it("accepts the per-launch secret from the app's own page", () => {
+		assert.equal(refusal({ headers: { cookie: `theme=dark; lh-app=${secret}` } }), undefined);
+		assert.equal(refusal({ method: "POST", headers: { cookie: `lh-app=${secret}`, origin: "http://127.0.0.1:47615", "sec-fetch-site": "same-origin" } }), undefined);
+	});
+
+	it("refuses other apps, cross-site writes, and cookies outside Android", () => {
+		assert.ok(refusal({}));
+		assert.ok(refusal({ headers: { cookie: `lh-app=${"x".repeat(secret.length)}` } }));
+		assert.ok(refusal({ method: "POST", headers: { cookie: `lh-app=${secret}`, origin: "null", "sec-fetch-site": "cross-site" } }));
+		assert.ok(refusal({ headers: { cookie: `lh-app=${secret}` } }, { ...android, LH_ANDROID: undefined }));
 	});
 });
 

@@ -17,11 +17,24 @@ export function desktopAPIAuthorized(
 	const expected = env.LH_DESKTOP_API_SECRET;
 	if (browserOnlyMode(env)) return true;
 	if (!expected || expected.length < 64) return false;
-	const supplied = headers.get("x-learnharness-desktop");
+	return sameSecret(headers.get("x-learnharness-desktop"), expected);
+}
+
+function sameSecret(supplied: string | null | undefined, expected: string): boolean {
 	if (!supplied) return false;
 	const actual = Buffer.from(supplied);
 	const wanted = Buffer.from(expected);
 	return actual.length === wanted.length && timingSafeEqual(actual, wanted);
+}
+
+/** Android's WebView cannot add a header to every request, so its shell puts
+ * the same per-launch secret in an HttpOnly, SameSite=Strict cookie. Cookies
+ * travel by themselves, so the browser cross-site checks apply as well. */
+function androidCookieAuthorized(request: Request, env: Record<string, string | undefined>): boolean {
+	const expected = env.LH_DESKTOP_API_SECRET;
+	if (env.LH_ANDROID !== "1" || !expected || expected.length < 64) return false;
+	const cookie = (request.headers.get("cookie") ?? "").split(";").map((part) => part.trim()).find((part) => part.startsWith("lh-app="));
+	return sameSecret(cookie?.slice("lh-app=".length), expected) && browserAPIRefusal(request, env) === undefined;
 }
 
 /** Same-origin browser controls, not user authentication. Web/dev deliberately
@@ -58,7 +71,7 @@ export function browserHostAllowed(host: string | null, env: Record<string, stri
  * Proxy's truncated body clone. Check before any route-specific work. */
 export function apiRequestRefusal(request: Request, env: Record<string, string | undefined> = process.env): string | undefined {
 	if (browserOnlyMode(env)) return browserAPIRefusal(request, env);
-	if (!desktopAPIAuthorized(request.headers, env)) return "Desktop API access requires the trusted LearnHarness window.";
+	if (!desktopAPIAuthorized(request.headers, env) && !androidCookieAuthorized(request, env)) return "Desktop API access requires the trusted LearnHarness window.";
 }
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);

@@ -1,0 +1,48 @@
+plugins {
+	id "com.android.application"
+}
+
+def staged = layout.buildDirectory.dir("staged").get().asFile
+
+android {
+	namespace "com.learnharness.devinciharness"
+	compileSdk 36
+
+	defaultConfig {
+		applicationId "com.learnharness.devinciharness"
+		minSdk 34
+		targetSdk 36
+		versionCode 1
+		versionName "0.1.0"
+		ndk { abiFilters "arm64-v8a" }
+	}
+	buildTypes {
+		// Installs beside the eventual real app and never shares its data.
+		debug { applicationIdSuffix ".test" }
+	}
+	compileOptions {
+		sourceCompatibility JavaVersion.VERSION_17
+		targetCompatibility JavaVersion.VERSION_17
+	}
+	sourceSets.main {
+		jniLibs.srcDirs = [new File(staged, "jniLibs")]
+		assets.srcDirs = [new File(staged, "assets")]
+	}
+	packaging {
+		jniLibs {
+			// Node is started as a program, so it must exist as a file on disk.
+			useLegacyPackaging true
+			// Pinned, already-stripped binaries; this machine has no NDK to strip them.
+			keepDebugSymbols += "**/*.so"
+		}
+	}
+	androidResources { noCompress += "zip" }
+}
+
+tasks.named("preBuild") {
+	doFirst {
+		if (!new File(staged, "assets/server.zip").exists()) {
+			throw new GradleException("Run `node scripts/build-android.mjs` first; see android/README.md.")
+		}
+	}
+}

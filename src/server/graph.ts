@@ -50,6 +50,7 @@ function relayoutIfGroupsChanged(): void {
 	if (saved === signature) return;
 	settleGraphLayout({ readNodes: () => stores.graphStore.readNodes(), readChains: () => stores.graphStore.readChains(),
 		readSources: () => stores.graphStore.readSources(), readPositions: () => ({}), writePositions: (p) => stores.graphStore.writePositions(p) });
+	fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(file), { recursive: true }); // absent on a fresh install
 	fs.writeFileSync(/* turbopackIgnore: true */ file, signature);
 }
 

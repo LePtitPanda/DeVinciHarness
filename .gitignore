@@ -29,3 +29,10 @@ xai-credentials.json*
 
 # dev-fresh launcher scratch (fresh-user sim): disposable per launch
 .fresh-data/
+
+# Android: downloaded runtime, staged payload and Gradle output
+/android/.cache/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
