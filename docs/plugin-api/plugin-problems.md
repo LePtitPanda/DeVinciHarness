@@ -168,6 +168,7 @@ export interface PluginProblemEditorProps<Q = JsonValue> extends PluginProblemMo
     readonly active: boolean;
     readonly submission: PluginProblemSubmissionState;
     onChange(submission: PluginProblemSubmissionState): void;
+    submit?(): void;
 }
 ```
 
@@ -178,6 +179,7 @@ export interface PluginProblemEditorProps<Q = JsonValue> extends PluginProblemMo
 - [active](#pluginproblemeditorprops-active)
 - [submission](#pluginproblemeditorprops-submission)
 - [onChange](#pluginproblemeditorprops-onchange)
+- [submit](#pluginproblemeditorprops-submit)
 
 ### PluginProblemEditorProps active
 
@@ -200,6 +202,16 @@ onChange(submission: PluginProblemSubmissionState): void;
 | Parameter | Type |
 | --- | --- |
 | `submission` | `PluginProblemSubmissionState` |
+
+**Returns:** `void`.
+
+### PluginProblemEditorProps submit
+
+Sends the current submission with no thinking, like the host's Submit. Given only to layout "workspace" renderers.
+
+```ts
+submit?(): void;
+```
 
 **Returns:** `void`.
 
@@ -366,6 +378,7 @@ Public SDK type, exported as `PluginProblemRenderer`. Import with `import type`;
 export interface PluginProblemRenderer<Q = JsonValue, S = JsonValue> {
     id: string;
     supportedContractVersions: number[];
+    layout?: "workspace";
     mountSubmissionEditor(container: HTMLElement, context: PluginProblemEditorProps<Q>): PluginProblemEditorHandle | Promise<PluginProblemEditorHandle>;
     mountSubmitted?(container: HTMLElement, context: PluginProblemMountContext<Q> & {
         readonly submission: S;
@@ -382,6 +395,7 @@ export interface PluginProblemRenderer<Q = JsonValue, S = JsonValue> {
 
 - [id](#pluginproblemrenderer-id)
 - [supportedContractVersions](#pluginproblemrenderer-supportedcontractversions)
+- [layout](#pluginproblemrenderer-layout)
 - [mountSubmissionEditor](#pluginproblemrenderer-mountsubmissioneditor)
 - [mountSubmitted](#pluginproblemrenderer-mountsubmitted)
 
@@ -395,6 +409,14 @@ id: string;
 
 ```ts
 supportedContractVersions: number[];
+```
+
+### PluginProblemRenderer layout
+
+"workspace": a wide dock and a chat field instead of "Your thinking"; the editor owns its run button (props.submit).
+
+```ts
+layout?: "workspace";
 ```
 
 ### PluginProblemRenderer mountSubmissionEditor

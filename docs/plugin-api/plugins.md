@@ -238,7 +238,7 @@ views?: string[];
 Public SDK type, exported as `PluginAgentKind`. Import with `import type`; the SDK has no runtime exports.
 
 ```ts
-export type PluginAgentKind = "prober" | "teacher" | "practice";
+export type PluginAgentKind = "prober" | "teacher" | "practice" | "chat";
 ```
 
 ## PluginBackendContext
@@ -691,6 +691,7 @@ export interface PluginFrontendContext {
     onNotification(listener: (event: PluginNotification) => void): () => void;
     onAppEvent(listener: (event: ServerEvent) => void): () => void;
     onResync(listener: () => void): () => void;
+    readonly sessions: import("./plugin-sessions.ts").PluginSessions;
     app: {
         pathname(): string;
         openSession(id: string): void;
@@ -701,7 +702,7 @@ export interface PluginFrontendContext {
 }
 ```
 
-**Related types:** [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
+**Related types:** [PluginAction](plugins.md#pluginaction), [PluginActionPlacement](plugins.md#pluginactionplacement), [PluginCleanup](plugins.md#plugincleanup), [PluginCodeBlockRenderer](plugins.md#plugincodeblockrenderer), [PluginManifest](plugins.md#pluginmanifest), [PluginNotification](plugins.md#pluginnotification), [PluginProblemRenderer](plugin-problems.md#pluginproblemrenderer), [PluginQuestionRenderer](plugin-questions.md#pluginquestionrenderer), [PluginSessions](plugin-sessions.md#pluginsessions), [PluginSettingsRegistration](plugins.md#pluginsettingsregistration), [PluginSettingsSchema](plugin-ui.md#pluginsettingsschema), [PluginSubmissionInterceptor](plugin-submissions.md#pluginsubmissioninterceptor), [PluginToolRenderer](plugins.md#plugintoolrenderer), [PluginUi](plugin-ui.md#pluginui), [PluginView](plugins.md#pluginview), [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle), [ServerEvent](events.md#serverevent).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -726,6 +727,7 @@ export interface PluginFrontendContext {
 - [onNotification](#pluginfrontendcontext-onnotification)
 - [onAppEvent](#pluginfrontendcontext-onappevent)
 - [onResync](#pluginfrontendcontext-onresync)
+- [sessions](#pluginfrontendcontext-sessions)
 - [app](#pluginfrontendcontext-app)
 - [app.pathname](#pluginfrontendcontext-apppathname)
 - [app.openSession](#pluginfrontendcontext-appopensession)
@@ -1062,6 +1064,15 @@ onResync(listener: () => void): () => void;
 | `listener` | `() => void` |
 
 **Returns:** `() => void`.
+
+### PluginFrontendContext sessions
+
+Live control of the session page in front of this window: read its view, submit
+learner input and choose its model. Expires with activation.
+
+```ts
+readonly sessions: import("./plugin-sessions.ts").PluginSessions;
+```
 
 ### PluginFrontendContext app
 

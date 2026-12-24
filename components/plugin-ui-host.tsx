@@ -79,7 +79,8 @@ function validateBadge({ text, color }: PluginBadgeProps) {
 	}
 }
 
-function validateSurfaceBackground({ background }: PluginSurfaceProps) {
+function validateSurface({ background, fullScreen }: PluginSurfaceProps) {
+	if (fullScreen !== undefined && typeof fullScreen !== "boolean") throw new TypeError("Surface fullScreen must be a boolean.");
 	if (background !== undefined && background !== "dimmed" && background !== "opaque") {
 		throw new TypeError('Surface background must be "dimmed" or "opaque".');
 	}
@@ -249,10 +250,10 @@ export function createPluginUiStore() {
 					const boundary = requireSurfaceBoundary(explicitOptions ? targetOrProps as PluginSurfaceTarget : findCurrentSurfaceBoundary(document)?.target);
 					const opener = boundary.body.ownerDocument.activeElement;
 					const handle = mount(boundary.stack!.querySelector<HTMLElement>("[data-session-surface-mounts]")!, props, options,
-						(props, runtime) => <PluginSurface pluginId={pluginId} title={props.title} background={props.background} onClose={props.onClose} runtime={runtime} boundary={boundary}
+						(props, runtime) => <PluginSurface pluginId={pluginId} title={props.title} background={props.background} fullScreen={props.fullScreen} onClose={props.onClose} runtime={runtime} boundary={boundary}
 							opener={opener instanceof HTMLElement ? opener : null}>
 							<PluginContent content={props.content} runtime={runtime} className="h-full w-full" />
-						</PluginSurface>, boundary.signal, true, validateSurfaceBackground);
+						</PluginSurface>, boundary.signal, true, validateSurface);
 					return handle;
 				},
 			};

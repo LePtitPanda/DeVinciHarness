@@ -408,7 +408,7 @@ function QuestionDockForm({
 		if (!viewReader) return;
 		const read = (): NativeQuestionViewState => {
 			const { sel, other, confIdx } = formValues.current;
-			return { question: qd, draft: { dontKnow: sel.dontKnow,
+			return { question: qd, save: () => { captureRequest(); }, draft: { dontKnow: sel.dontKnow,
 				values: [...sel.selected].flatMap(index => qd.options[index] ? [qd.options[index]!.value] : []),
 				otherSelected: sel.otherSelected, other, text: answerTextRef.current, thinking: thinkingTextRef.current,
 				...(kind === "quiz" ? { confidence: CONFIDENCE_STOPS[confIdx] } : {}) } };

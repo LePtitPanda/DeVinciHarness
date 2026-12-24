@@ -87,7 +87,8 @@ a plugin.
 | Custom teaching question and editor | `registerQuestionType` + `registerQuestionRenderer`; [question contract](plugin-question-contract.md) |
 | Custom practice problem and editor | `registerProblemType` + `registerProblemRenderer`; [problem contract](plugin-problem-contract.md) |
 | Transform learner input or attach images | `registerSubmissionInterceptor`; [session extensions](plugin-session-extension-contract.md) |
-| Cover the current page body | `ctx.ui.openSurface`; [surface contract](plugin-session-extension-contract.md#8-public-surface-contract) |
+| Submit learner input, or switch the open session's model | `ctx.sessions.current()`; [session control](plugin-view-context.md#session-control) |
+| Cover the current page body, or the whole window | `ctx.ui.openSurface`; [surface contract](plugin-session-extension-contract.md#8-public-surface-contract) |
 | Render code fences or tool results | `registerCodeBlock`, `registerToolRenderer` below |
 | Display a controlled hierarchy | `ctx.ui.mountTree`; [tree contract](plugin-tree-contract.md) |
 | Convert an uploaded PDF/text file | Frontend `ctx.documents.toMarkdown` below |
@@ -369,7 +370,7 @@ plugin owns values and persistence; feed accepted values back through `update`.
 | `mountTree` | Accessible `label`, controlled `rows`; optional `header`, trailing `columns` |
 | `openMenu` | `items: [{key,label,onSelect,disabled?}]`; optional `label`, `preferredSide`, `onClose` |
 | `openDialog` | Accessible `title`, `content`, optional `onClose` |
-| `openSurface` | Accessible `title`, `content`; optional `background`, `onClose`; optional explicit native-view target |
+| `openSurface` | Accessible `title`, `content`; optional `background`, `fullScreen`, `onClose`; optional explicit native-view target |
 
 Mount methods take a container before props; `openMenu` takes an anchor. See the types
 for complete signatures. Callbacks may be async; errors surface rather than count as success.
@@ -447,7 +448,8 @@ visible headings/actions. A quiet X floats above scrolling content. Surfaces cov
 the page body, not top bars/sidebar, and stack while keeping covered content mounted.
 Use targetless `openSurface(props, {signal})` to capture the current boundary once, or
 pass the exact native `surfaceTarget`. Leaving the page expires it; never reconstruct or
-persist targets. `background` is `dimmed` (default tint/blur) or `opaque`.
+persist targets. `background` is `dimmed` (default tint/blur) or `opaque`. `fullScreen: true` also covers
+the top bar and sidebar; the host then draws no X, so the content needs its own close button.
 
 A surface can mark a synchronously mounted, visible focusable region with
 `data-plugin-initial-focus`. Existing eligible focus takes precedence, then the marker,

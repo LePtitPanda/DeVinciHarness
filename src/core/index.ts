@@ -106,6 +106,7 @@ export * from "./plugin-questions.ts";
 export * from "./plugin-problems.ts";
 export * from "./plugin-view-context.ts";
 export * from "./plugin-submissions.ts";
+export type * from "./plugin-sessions.ts";
 export type * from "./plugin-ui.ts";
 export type * from "./plugin-tree.ts";
 export * from "./plugin-agents.ts";

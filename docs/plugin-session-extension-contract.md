@@ -215,6 +215,7 @@ but is not guaranteed durable history or a replayable notification.
 interface PluginSurfaceProps {
   title: string; // Accessible name, not a visible host heading.
   background?: "dimmed" | "opaque";
+  fullScreen?: boolean; // Cover the window; the content supplies its own close button.
   content: PluginUiContent;
   onClose?: () => void | Promise<void>;
 }
@@ -230,7 +231,7 @@ view. Missing/expired live boundaries throw `Surface target is no longer active`
 to the same session never revives a token. Already-aborted signals return inert handles before
 boundary resolution. Recheck expiry at mount commit; late expiry disposes/reports.
 
-Coverage is only the page body. Top bars/sidebar remain usable; Home/New Draft preserve
+Coverage is only the page body unless `fullScreen` is true. Top bars/sidebar remain usable; Home/New Draft preserve
 floating sidebar toggle/window chrome while body graph/composer stay mounted but inactive.
 Surfaces stack, retaining covered DOM/state/paint. Only eligible foreground content receives
 body interaction. Ordinary siblings do not own one another's lifetime: removing a lower
@@ -260,6 +261,8 @@ No focus trap across the exposed top bar/sidebar is added.
 Titles are accessible only. A quiet pinned X floats over content without a header row or
 inset scrollbar padding. Plugins own visible headings/actions. `dimmed` (default) uses native
 tint/blur; `opaque` is solid background without blur; invalid values reject on mount/update.
+`fullScreen` changes only the painted area and removes the X. Lifetime, stacking and Escape
+stay those of the page surface, and dialogs still open in front of it.
 Dialogs share headerless/X presentation within their modal bounds. `onClose` is notification,
 not an async veto. Abort/programmatic disposal follows normal handle cleanup. Shared
 Escape/focus ownership follows the [interaction contract](dialog-overlay-contract.md).

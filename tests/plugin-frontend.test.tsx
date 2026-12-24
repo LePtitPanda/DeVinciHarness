@@ -9,11 +9,12 @@ import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.share
 import { parseHTML } from "linkedom";
 import { readFile } from "node:fs/promises";
 import { PluginFrontendManager, pluginAssetUrl, pluginViewPath, type PluginHost } from "../components/plugin-manager.ts";
+import { activateSessionControl } from "../components/plugin-session-controls.ts";
 import { createPluginWindowOwner, importPluginModule, PluginsProvider, PluginWidgets } from "../components/plugins.tsx";
 import { ServerEventsProvider, type NotifySource } from "../components/server-events.tsx";
 import { PluginsSection } from "../components/settings/plugins-section.tsx";
 import { SettingsDialogBody } from "../components/settings/settings-dialog.tsx";
-import type { PluginCleanup, PluginFrontendContext, PluginFrontendModule, PluginInfo, ServerEvent } from "../src/core/index.ts";
+import type { PluginCleanup, PluginFrontendContext, PluginFrontendModule, PluginInfo, PluginSessionControl, ServerEvent } from "../src/core/index.ts";
 
 function deferred<T>() {
 	let resolve!: (value: T) => void;
@@ -64,6 +65,21 @@ describe("plugin frontend lifecycle", () => {
 		f.manager.reconcile([info()]); await tick();
 		assert.equal(activations, 2);
 		f.manager.dispose(); assert.equal(disposed, 2);
+	});
+
+	it("session control follows the page in front and expires with the activation", async () => {
+		const control = (sessionId: string) => { const life = new AbortController(); return { life, session: { sessionId, signal: life.signal } as PluginSessionControl }; };
+		let ctx!: PluginFrontendContext;
+		const seen: string[] = [], f = fixture({ activate(value) { ctx = value; ctx.sessions.onActive(session => { seen.push(session.sessionId); }); } });
+		f.manager.reconcile([info()]); await tick();
+		assert.equal(ctx.sessions.current(), undefined);
+		const a = control("a"), b = control("b"), leaveA = activateSessionControl(a.session), leaveB = activateSessionControl(b.session);
+		leaveA(); // The page leaving late must not hide the one that replaced it.
+		assert.equal(ctx.sessions.current(), b.session); assert.deepEqual(seen, ["a", "b"]);
+		b.life.abort(); assert.equal(ctx.sessions.current(), undefined); leaveB();
+		const c = control("c"), leaveC = activateSessionControl(c.session);
+		f.manager.dispose(); assert.equal(ctx.sessions.current(), undefined);
+		activateSessionControl(control("d").session)(); assert.deepEqual(seen, ["a", "b", "c"]); leaveC();
 	});
 
 	it("a revised package aborts and cleans the previous activation and stylesheet", async () => {

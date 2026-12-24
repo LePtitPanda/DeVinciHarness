@@ -9,9 +9,11 @@ import { PluginSubmissionRunner, SubmissionModelEpoch, type SubmissionAttempt } 
 import { submissionImages, type BuiltinSubmissionCapture, type PrepareBuiltinSubmission, type PrepareThinkingSubmission, type PreparePluginQuestionSubmission, type PreparePluginProblemSubmission } from "./plugin-submission-adapters";
 import { SubmittedImages } from "./submitted-images";
 import { usePageSurfaceBoundary, SurfaceRegion } from "./plugin-surfaces";
+import { activateSessionControl } from "./plugin-session-controls";
+import { notifySettingsSaved } from "@/components/settings-signal";
 import { findSurfaceBoundary } from "./plugin-surface-targets";
 import { scheduleOpeningSubmission } from "./plugin-submission-opening";
-import { activeProblemOccurrenceOf, buildAnswer, toClientQuestion, type PluginSubmission, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
+import { activeProblemOccurrenceOf, buildAnswer, toClientQuestion, type PluginSubmission, type PluginSubmissionContent, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
 import { validatePluginBuiltinSubmissionAnswer } from "@/src/core";
 import { visibleQueuedSteers } from "@/components/session-core";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -332,7 +334,7 @@ export function Chat({
 	inputViewReader.changed = notifyViewChanged;
 	const submissionLive = useRef({ nativeMessages, surfaceTarget, ready: true });
 	submissionLive.current = { nativeMessages, surfaceTarget, ready: true };
-	const runSubmission = async (target: PluginSubmissionTarget, capture: () => PluginSubmission | Promise<PluginSubmission>, current: () => boolean, deliver: (prepared: PluginSubmission, attempt: SubmissionAttempt) => Promise<boolean>): Promise<boolean> => {
+	const runSubmission = async (target: PluginSubmissionTarget, capture: () => PluginSubmission | Promise<PluginSubmission>, current: () => boolean, deliver: (prepared: PluginSubmission, attempt: SubmissionAttempt) => Promise<boolean>, report: (message: string) => void = setPreparationError): Promise<boolean> => {
 		const modelRevision = submissionModel.capture();
 		const attempt = submissionRunner.begin(target, pluginManager?.captureSubmissionInterceptors() ?? [], () => submissionMounted.current && submissionModel.isCurrent(modelRevision) && submissionLive.current.surfaceTarget === target.surfaceTarget && !!findSurfaceBoundary(target.surfaceTarget) && current());
 		if (!attempt) return false;
@@ -345,7 +347,7 @@ export function Chat({
 			return await deliver(prepared, attempt);
 		} catch (error) {
 			attempt.cancel(); attempt.refused();
-			if (!(error instanceof DOMException && error.name === "AbortError")) setPreparationError(attempt.preparationFailure(error).message);
+			if (!(error instanceof DOMException && error.name === "AbortError")) report(attempt.preparationFailure(error).message);
 			return false;
 		}
 	};
@@ -824,6 +826,54 @@ export function Chat({
 			return send({ type: "text", text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}) }, accepted, undefined, attempt.refused);
 		});
 	};
+
+	/** Plugin-composed learner input, delivered like the native controls. Its result
+	 * belongs to the plugin's own page, never to this page's draft or error line. */
+	const submitFromPlugin = (input: Extract<PluginSubmission, { type: "text" | "thinking" | "answer" }>) => new Promise<void>((resolve, reject) => {
+		const fail = (reason: string) => reject(new Error(reason));
+		const settle = (sent: Promise<boolean>) => void sent.then(ok => { if (!ok) fail("Nothing was sent. Try again."); }, reject);
+		if (compacting) return fail("The session is being shortened. Try again in a moment.");
+		if (zeroKeys) return fail("Add a provider key first.");
+		if (selectedModelUnavailable(catalog, selectedModel)) return fail("This session's model is not available. Choose another one.");
+		if (input.type !== "text" && busyRef.current) return fail("The AI is still replying. Try again in a moment.");
+		const mismatch = "The session has moved on to something else.";
+		if (input.type === "answer") {
+			const state = inputViewReader.question?.(), original = pending;
+			const target = state && original && state.question.id === original.toolCallId ? builtinTarget(state.question) : undefined;
+			if (!state || !original || !target) return fail(mismatch);
+			return settle(runSubmission(target, () => input, () => {
+				const now = pendingQuestionOf(submissionLive.current.nativeMessages);
+				return !busyRef.current && now?.messageId === original.messageId && now.contentIndex === original.contentIndex && now.toolCallId === original.toolCallId && now.tool === original.tool;
+			}, async (prepared, attempt) => {
+				if (prepared.type !== "answer") return false;
+				const raw = validatePluginBuiltinSubmissionAnswer(state.question, prepared.answer);
+				const answer = buildAnswer(state.question, { ...raw, ...(prepared.thinking.text ? { thinking: prepared.thinking.text } : {}), ...(requiresReveal && prepared.readingThinking.text ? { readingThinking: prepared.readingThinking.text } : {}) }, original.tool);
+				const images = submissionImages(prepared, target.channels);
+				state.save(); saveQuestionDraft(original.key, { readingThinking: readingThinkingRef.current });
+				attempt.deliver();
+				return send({ type: "answer", toolCallId: original.toolCallId, occurrence: target.question.occurrence, answer: { ...answer, ...(images ? { images } : {}) } }, () => { attempt.accepted(); resolve(); }, original.key, attempt.refused);
+			}, fail));
+		}
+		const images = (content: PluginSubmissionContent) => content.images.length ? { images: content.images.map(image => ({ ...image })) } : {};
+		if (input.type === "thinking") {
+			const target = thinkingTarget();
+			if (!target) return fail(mismatch);
+			return settle(runSubmission(target, () => input, () => !busyRef.current && JSON.stringify(activeProblemOccurrenceOf(submissionLive.current.nativeMessages)) === JSON.stringify(target.problem.occurrence), async (prepared, attempt) => {
+				if (prepared.type !== "thinking" || (!prepared.content.text.trim() && !prepared.content.images.length)) throw new Error("There is nothing to send.");
+				attempt.deliver();
+				return send({ type: "thinking", problemCallId: target.problem.occurrence.toolCallId, occurrence: target.problem.occurrence, text: prepared.content.text, ...images(prepared.content) }, () => { attempt.accepted(); resolve(); }, undefined, attempt.refused);
+			}, fail));
+		}
+		const target = textTarget();
+		if (!target || pendingRef.current || pluginOwnsDock || activeProblemRef.current) return fail(mismatch);
+		settle(runSubmission(target, () => input, () => submissionLive.current.ready && !pendingQuestionOf(submissionLive.current.nativeMessages) && !pendingPluginQuestionOf(submissionLive.current.nativeMessages) && !activeProblemOf(submissionLive.current.nativeMessages), async (prepared, attempt) => {
+			if (prepared.type !== "text" || (!prepared.content.text.trim() && !prepared.content.images.length)) throw new Error("There is nothing to send.");
+			const accepted = () => { attempt.accepted(); resolve(); };
+			attempt.deliver();
+			if (busyRef.current) return steer(prepared.content.text, prepared.content.images, accepted, attempt.refused);
+			return send({ type: "text", text: prepared.content.text, ...images(prepared.content) }, accepted, undefined, attempt.refused);
+		}, fail));
+	});
 
 	const deliverOpeningPrompt = (prompt: string, captureNative = false) => {
 		let submitted = prompt;
@@ -1605,6 +1655,45 @@ export function Chat({
 	};
 
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
+
+	const sessionControl = useRef({ captureActionContext, submitFromPlugin, catalog, selectedModel });
+	useLayoutEffect(() => { sessionControl.current = { captureActionContext, submitFromPlugin, catalog, selectedModel }; });
+	useEffect(() => {
+		if (!surfaceTarget) return;
+		const lifetime = new AbortController();
+		const live = () => {
+			if (lifetime.signal.aborted) throw new Error("This session view is no longer active.");
+			return sessionControl.current;
+		};
+		const model = () => {
+			const selected = live().selectedModel, split = selected?.indexOf(":") ?? -1;
+			return selected && split > 0 ? { provider: selected.slice(0, split), id: selected.slice(split + 1) } : undefined;
+		};
+		const off = activateSessionControl(Object.freeze({
+			sessionId: chatId, kind: kind === "practice" ? "practice" as const : "teaching" as const, surfaceTarget, signal: lifetime.signal, model,
+			view: () => {
+				const captured = live().captureActionContext();
+				if (!captured) throw new Error("This session view is no longer active.");
+				return captured.view;
+			},
+			acceptsImages: () => {
+				const selected = model();
+				return selected && live().catalog?.models.find(entry => entry.provider === selected.provider && entry.id === selected.id)?.input.includes("image");
+			},
+			setModel: async (next: { provider: string; id: string }) => {
+				live();
+				const url = `/api/chats/${encodeURIComponent(chatId)}`;
+				const record = await fetch(url).then(response => response.ok ? response.json() as Promise<{ settings?: { thinkingLevel?: string } }> : undefined);
+				if (!record) throw new Error("Could not read the session's model settings.");
+				const response = await fetch(`${url}/settings`, { method: "PUT", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ model: { provider: next.provider, id: next.id }, ...(record.settings?.thinkingLevel ? { thinkingLevel: record.settings.thinkingLevel } : {}) }) });
+				if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error ?? "Could not change the model.");
+				notifySettingsSaved("models"); // The page's own model control reads the session record again.
+			},
+			submit: async (submission: Extract<PluginSubmission, { type: "text" | "thinking" | "answer" }>) => live().submitFromPlugin(submission),
+		}));
+		return () => { lifetime.abort(); off(); };
+	}, [surfaceTarget, chatId, kind]);
 
 	return (
 		<ChatActionsContext.Provider
@@ -2618,8 +2707,10 @@ export function DockOverlay({
 			if (practice && viewTargets.thinking) return { ...viewTargets.thinking, expanded, draft: { thinking: practiceViewReader.current?.() ?? "" } };
 			return viewTargets.text;
 		};
+		const question = () => pending ? nativeViewReader.current?.() : undefined;
 		viewReader.current = read;
-		return () => { if (viewReader.current === read) viewReader.current = null; };
+		viewReader.question = question;
+		return () => { if (viewReader.current === read) viewReader.current = null; if (viewReader.question === question) viewReader.question = undefined; };
 	});
 	const unavailableViewKey = unavailableOccurrence ? pluginQuestionOccurrenceKey(unavailableOccurrence) : "";
 	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, mode, expanded, revealPending, readingThinking, unavailableViewKey]);

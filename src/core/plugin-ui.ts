@@ -123,6 +123,9 @@ export interface PluginSurfaceProps {
 	title: string;
 	/** Defaults to the translucent, blurred Chains-like background. */
 	background?: "dimmed" | "opaque";
+	/** Cover the whole window, not just the page body. The host then shows no close
+	 * button, so the content must offer one. Escape still closes. */
+	fullScreen?: boolean;
 	content: PluginUiContent;
 	onClose?: () => void | Promise<void>;
 }

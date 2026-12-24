@@ -5,181 +5,65 @@ import os from "node:os";
 import path from "node:path";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
-import { colorError, imageScaleError, parseColor, parseColorChange, parseImageScale, parseSettings } from "../src/settings.ts";
+import { DEFAULT_TOOLS, newId, NO_PICK, type Doc, type Page } from "../src/model.ts";
+import { lessonText } from "../src/transcribe.ts";
 
-function fixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "drawing-pad-test-"));
-  const directory = path.join(root, "data"), controller = new AbortController();
-  const handlers = new Map<string, (input: unknown) => unknown>();
-  const events: unknown[] = [], records = new Map<string, unknown>();
-  const ctx = { dataDirectory: directory, signal: controller.signal,
-    handle(name: string, handler: (input: unknown) => unknown) { handlers.set(name, handler); return () => { handlers.delete(name); }; },
-    events: { emit(topic: string, data: unknown) { events.push({ topic, data }); } },
-    learning: { getSession(id: string) { return records.get(id) ?? null; } },
-  } as unknown as PluginBackendContext;
-  let off: (() => void) | undefined;
-  return { directory, events, records, controller, handlers,
-    start() { off = activate(ctx); },
-    call(name: string, input?: unknown) { return handlers.get(name)!(input); },
-    stop() { off?.(); },
-    close() { off?.(); fs.rmSync(root, { recursive: true, force: true }); },
-  };
+const occurrence = { messageId: "m1", contentIndex: 0, toolCallId: "t1", toolName: "quiz" };
+function sample(change: Partial<Doc> = {}, page: Partial<Page> = {}) {
+  const sheet: Page = { id: newId(), paper: "grid", strokes: [{ tool: "pen", color: "ink", width: 3, points: [[1, 2, .5], [3, 4, .5]] }], answer: null, ...page };
+  const doc: Doc = { id: newId(), sessionId: "s1", session: "Lesson", revealed: true, pick: NO_PICK, sent: "no", createdAt: 1, updatedAt: 1, pages: [{ id: sheet.id, paper: sheet.paper, ink: true }],
+    question: { type: "answer", occurrence, label: "Check", text: "2+2?", context: "", mode: "text", options: [], kind: "explain" }, ...change };
+  const wire = { id: sheet.id, paper: sheet.paper, answer: null, strokes: sheet.strokes.map(s => ({ t: s.tool, c: s.color, w: s.width, p: s.points.flat() })) };
+  return { doc, wire };
 }
-it("accepts only six-digit hex colors and normalizes case", () => {
-  assert.equal(parseColor("#FaCc15"), "#facc15");
-  for (const value of ["#abc", "#ffffffff", "facc15", " #facc15", "red", "var(--ink)", "#facc15;", 1, null]) {
-    assert.ok(colorError(value)); assert.throws(() => parseColor(value));
-  }
-});
-it("validates both stored colors and does not coerce revisions", () => {
-  const colors = { darkInkColor: "#ABCDEF", lightInkColor: "#FEDCBA" };
-  assert.deepEqual(parseSettings({ revision: 3, ...colors }), { revision: 3, darkInkColor: "#abcdef", lightInkColor: "#fedcba", imageScale: 50 });
-  for (const revision of [-1, .5, "1", Infinity, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => parseSettings({ revision, ...colors }));
-  assert.throws(() => parseSettings({ revision: 0, ...colors, draft: [] }));
-  for (const field of ["darkInkColor", "lightInkColor"] as const) {
-    for (const value of ["#abc", "#ffffffff", "ffffff", "red", " #ffffff", "#ffffff;", 1, null, undefined]) {
-      assert.throws(() => parseSettings({ revision: 0, ...colors, [field]: value }));
-      assert.throws(() => parseColorChange({ [field]: value }));
-    }
-  }
-  assert.deepEqual(parseColorChange({ darkInkColor: "#ABCDEF" }), { darkInkColor: "#abcdef" });
-  assert.deepEqual(parseColorChange({ lightInkColor: "#FEDCBA" }), { lightInkColor: "#fedcba" });
-});
-it("loads defaults without creating any data or draft file", () => {
-  const f = fixture(); try {
-    f.start(); assert.deepEqual(f.call("get-settings"), { revision: 0, darkInkColor: "#ffffff", lightInkColor: "#000000", imageScale: 50 });
-    assert.equal(fs.existsSync(f.directory), false); assert.deepEqual(f.events, []);
-  } finally { f.close(); }
-});
-for (const field of ["darkInkColor", "lightInkColor"] as const) {
-  it(`persists ${field} independently and emits only accepted snapshots`, () => {
-    const f = fixture(); try {
-      f.start(); const result = f.call("set-ink-color", { [field]: "#ABCDEF" });
-      assert.deepEqual(result, { revision: 1, darkInkColor: "#ffffff", lightInkColor: "#000000", imageScale: 50, [field]: "#abcdef" });
-      const file = path.join(f.directory, "settings.json"), saved = fs.readFileSync(file, "utf8");
-      assert.deepEqual(JSON.parse(saved), result);
-      assert.deepEqual(fs.readdirSync(f.directory), ["settings.json"]);
-      assert.deepEqual(f.events, [{ topic: "settings-changed", data: result }]);
-      assert.deepEqual(f.call("set-ink-color", { [field]: "#ABCDEF" }), result);
-      assert.equal(fs.readFileSync(file, "utf8"), saved); assert.equal(f.events.length, 1);
-      f.stop(); f.start(); assert.deepEqual(f.call("get-settings"), result);
-      assert.equal(f.events.length, 1);
-    } finally { f.close(); }
-  });
+function fixture(catalog: unknown = {}, complete: (request: any) => unknown = () => { throw new Error("no model"); }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "drawing-pad-test-")), handlers = new Map<string, (input: unknown) => any>();
+  const messages = [{ role: "assistant", content: [{ type: "text", text: "Let us add." }, { type: "toolCall", name: "quiz", arguments: { correctAnswer: "SECRET" } }] }];
+  activate({ dataDirectory: path.join(root, "data"), signal: new AbortController().signal, handle(name: string, fn: (input: unknown) => unknown) { handlers.set(name, fn); return () => {}; },
+    learning: { listSessions: () => [{ id: "s1", title: "Renamed lesson" }], getSession: () => ({ messages }) },
+    inference: { catalog: async () => catalog, complete: async (request: unknown) => complete(request) } } as unknown as PluginBackendContext);
+  return { root, call: (name: string, input?: unknown) => handlers.get(name)!(input), close: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
-it("requires exactly one theme color and never publishes or persists invalid writes", () => {
+it("saves pages, finds them by question and lists them with the current lesson title", () => {
   const f = fixture(); try {
-    f.start();
-    const invalid = [null, [], {}, { inkColor: "#ffffff" }, { darkInkColor: "#ffffff", lightInkColor: "#000000" },
-      { darkInkColor: "#ffffff", inkColor: "#abcdef" }, { lightInkColor: "#000000", inkColor: "#abcdef" },
-      { darkInkColor: "#abc" }, { lightInkColor: "red" }, { darkInkColor: "#ffffff", draft: {} },
-      { lightInkColor: "#000000", imageScale: 50 }];
-    for (const input of invalid) {
-      assert.throws(() => parseColorChange(input));
-      assert.throws(() => f.call("set-ink-color", input));
-    }
-    assert.equal(fs.existsSync(f.directory), false); assert.equal(f.events.length, 0);
-    assert.deepEqual(f.call("get-settings"), { revision: 0, darkInkColor: "#ffffff", lightInkColor: "#000000", imageScale: 50 });
-    const accepted = f.call("set-ink-color", { lightInkColor: "#123456" });
-    const file = path.join(f.directory, "settings.json"), saved = fs.readFileSync(file, "utf8");
-    for (const input of invalid) assert.throws(() => f.call("set-ink-color", input));
-    assert.deepEqual(f.call("get-settings"), accepted); assert.equal(fs.readFileSync(file, "utf8"), saved); assert.equal(f.events.length, 1);
+    const { doc, wire } = sample(), gone = sample({ sessionId: "deleted", updatedAt: 5 });
+    f.call("save", { doc, pages: [wire] }); f.call("save", { doc: gone.doc, pages: [gone.wire] });
+    assert.deepEqual(f.call("find", { sessionId: "s1", occurrence }).pages, [wire]);
+    assert.equal(f.call("find", { sessionId: "s1", occurrence: { ...occurrence, toolCallId: "t2" } }), null);
+    assert.equal(f.call("find", { sessionId: "s1", occurrence: null }), null);
+    assert.deepEqual(f.call("list").map((item: any) => [item.doc.session, item.lesson]), [["Lesson", false], ["Renamed lesson", true]]);
+    assert.equal(fs.readdirSync(path.join(f.root, "data/pages", doc.id)).filter(name => name.endsWith(".tmp")).length, 0);
   } finally { f.close(); }
 });
-it("write failures retain both accepted colors and publish no success", () => {
+it("a free page is reused only until it is sent", () => {
   const f = fixture(); try {
-    f.start(); fs.writeFileSync(f.directory, "not a directory");
-    for (const field of ["darkInkColor", "lightInkColor"]) assert.throws(() => f.call("set-ink-color", { [field]: "#abcdef" }));
-    assert.equal(f.events.length, 0);
-    assert.deepEqual(f.call("get-settings"), { revision: 0, darkInkColor: "#ffffff", lightInkColor: "#000000", imageScale: 50 });
-    fs.rmSync(f.directory); fs.mkdirSync(path.join(f.directory, "settings.json"), { recursive: true });
-    assert.throws(() => f.call("set-ink-color", { darkInkColor: "#abcdef" }));
-    assert.deepEqual(fs.readdirSync(f.directory), ["settings.json"]); assert.equal(f.events.length, 0);
-    assert.deepEqual(f.call("get-settings"), { revision: 0, darkInkColor: "#ffffff", lightInkColor: "#000000", imageScale: 50 });
+    const { doc, wire } = sample(); const free = { ...doc, question: { ...doc.question, type: "text" as const, occurrence: null } };
+    f.call("save", { doc: free, pages: [wire] }); assert.equal(f.call("find", { sessionId: "s1", occurrence: null }).doc.id, doc.id);
+    f.call("save", { doc: { ...free, sent: "yes" }, pages: [] }); assert.equal(f.call("find", { sessionId: "s1", occurrence: null }), null);
   } finally { f.close(); }
 });
-it("malformed stored preferences fail rather than silently overwrite user data", () => {
+it("rejects unsafe ids, foreign pages and malformed ink; one damaged document does not hide the rest", () => {
   const f = fixture(); try {
-    fs.mkdirSync(f.directory); const file = path.join(f.directory, "settings.json"); fs.writeFileSync(file, "broken");
-    assert.throws(() => f.start()); assert.equal(fs.readFileSync(file, "utf8"), "broken");
+    const { doc, wire } = sample(), log = console.error; console.error = () => {};
+    try {
+      assert.throws(() => f.call("save", { doc: { ...doc, id: "../../escape" }, pages: [] })); assert.throws(() => f.call("get", { id: "../x" }));
+      assert.throws(() => f.call("save", { doc, pages: [{ ...wire, id: newId() }] }), /does not belong/);
+      assert.throws(() => f.call("save", { doc, pages: [{ ...wire, strokes: [{ t: "pen", c: "ink", w: 3, p: [1, 2] }] }] }));
+      f.call("save", { doc, pages: [wire] }); const bad = sample(); f.call("save", { doc: bad.doc, pages: [bad.wire] });
+      fs.writeFileSync(path.join(f.root, "data/pages", bad.doc.id, "doc.json"), "{"); assert.equal(f.call("list").length, 1);
+    } finally { console.error = log; }
   } finally { f.close(); }
 });
-it("validates a positive downscaling percentage, including fractions, without coercion", () => {
-  for (const value of [0, -1, 101, Infinity, NaN, "50", null, undefined]) {
-    assert.ok(imageScaleError(value)); assert.throws(() => parseImageScale(value));
-    assert.throws(() => parseSettings({ revision: 0, darkInkColor: "#ffffff", lightInkColor: "#000000", imageScale: value }));
-  }
-  for (const value of [.5, 25, 50, 100]) assert.equal(parseImageScale(value), value);
+it("remembers the three pens", () => {
+  const f = fixture(); try { assert.equal(f.call("get-tools"), null); f.call("set-tools", DEFAULT_TOOLS); assert.deepEqual(f.call("get-tools"), DEFAULT_TOOLS); assert.throws(() => f.call("set-tools", { ...DEFAULT_TOOLS, pens: [] })); } finally { f.close(); }
 });
-it("rejects legacy, mixed, and incomplete color schemas without overwriting stored data", () => {
-  for (const input of [
-    { revision: 4, inkColor: "#abcdef" }, { revision: 4, inkColor: "#abcdef", imageScale: 25 },
-    { revision: 4, darkInkColor: "#ffffff", lightInkColor: "#000000", inkColor: "#abcdef", imageScale: 50 },
-    { revision: 4, darkInkColor: "#ffffff" }, { revision: 4, lightInkColor: "#000000" }, { revision: 4 },
-  ]) {
-    const f = fixture(); try {
-      fs.mkdirSync(f.directory); const file = path.join(f.directory, "settings.json"), saved = JSON.stringify(input) + "\n";
-      fs.writeFileSync(file, saved);
-      assert.throws(() => parseSettings(input)); assert.throws(() => f.start());
-      assert.equal(fs.readFileSync(file, "utf8"), saved); assert.equal(f.handlers.size, 0); assert.equal(f.events.length, 0);
-    } finally { f.close(); }
-  }
-});
-it("keeps no-op revisions at the limit and refuses changes before writing or notifying", () => {
-  const f = fixture(); try {
-    fs.mkdirSync(f.directory); const file = path.join(f.directory, "settings.json");
-    const settings = { revision: Number.MAX_SAFE_INTEGER, darkInkColor: "#abcdef", lightInkColor: "#123456", imageScale: 25 };
-    const saved = JSON.stringify(settings) + "\n"; fs.writeFileSync(file, saved); f.start();
-    for (const field of ["darkInkColor", "lightInkColor"] as const) {
-      assert.deepEqual(f.call("set-ink-color", { [field]: settings[field].toUpperCase() }), settings);
-      assert.throws(() => f.call("set-ink-color", { [field]: "#fedcba" }), /revision limit/);
-    }
-    assert.deepEqual(f.call("set-image-scale", { imageScale: 25 }), settings);
-    assert.throws(() => f.call("set-image-scale", { imageScale: 50 }), /revision limit/);
-    assert.deepEqual(f.call("get-settings"), settings); assert.equal(fs.readFileSync(file, "utf8"), saved);
-    assert.deepEqual(fs.readdirSync(f.directory), ["settings.json"]); assert.equal(f.events.length, 0);
+it("transcription carries the question, options and lesson but never a tool call's answer key", async () => {
+  let request: any; const model = { provider: "p", id: "v" }, image = { type: "image", mimeType: "image/png", data: "AAAA" };
+  const f = fixture({ slots: { vision: { model } }, models: [{ ...model, input: ["text", "image"] }] }, value => { request = value; return { content: [{ type: "text", text: " x=2 " }], stopReason: "stop" }; });
+  try {
+    assert.equal(await f.call("transcribe", { sessionId: "s1", session: "Sums", question: "2+2?", options: ["Three", "Four"], images: [image] }), "x=2");
+    const sent = JSON.stringify(request); for (const text of ["2+2?", "- Four", "Let us add.", "[unclear]"]) assert.ok(sent.includes(text), text);
+    assert.ok(!sent.includes("SECRET")); assert.ok(!lessonText([{ role: "toolResult", content: "SECRET" }]).includes("SECRET"));
   } finally { f.close(); }
-});
-it("scale changes persist atomically, preserve independent colors, and refuse invalid writes or I/O failures", () => {
-  const f = fixture(); try {
-    f.start();
-    for (const input of [null, {}, { imageScale: 0 }, { imageScale: 50, extra: true }, { imageScale: 50, darkInkColor: "#abcdef" }])
-      assert.throws(() => f.call("set-image-scale", input));
-    assert.equal(fs.existsSync(f.directory), false); assert.equal(f.events.length, 0);
-    f.call("set-ink-color", { darkInkColor: "#abcdef" }); f.call("set-ink-color", { lightInkColor: "#123456" });
-    const value = f.call("set-image-scale", { imageScale: 12.5 });
-    assert.deepEqual(value, { revision: 3, darkInkColor: "#abcdef", lightInkColor: "#123456", imageScale: 12.5 });
-    const file = path.join(f.directory, "settings.json"), saved = fs.readFileSync(file, "utf8");
-    assert.deepEqual(JSON.parse(saved), value); assert.deepEqual(fs.readdirSync(f.directory), ["settings.json"]);
-    assert.deepEqual(f.events, [
-      { topic: "settings-changed", data: { revision: 1, darkInkColor: "#abcdef", lightInkColor: "#000000", imageScale: 50 } },
-      { topic: "settings-changed", data: { revision: 2, darkInkColor: "#abcdef", lightInkColor: "#123456", imageScale: 50 } },
-      { topic: "settings-changed", data: value },
-    ]);
-    assert.deepEqual(f.call("set-image-scale", { imageScale: 12.5 }), value);
-    assert.equal(fs.readFileSync(file, "utf8"), saved); assert.equal(f.events.length, 3);
-    f.stop(); f.start(); assert.deepEqual(f.call("get-settings"), value);
-    const changed = f.call("set-ink-color", { darkInkColor: "#fedcba" });
-    assert.deepEqual(changed, { revision: 4, darkInkColor: "#fedcba", lightInkColor: "#123456", imageScale: 12.5 });
-    fs.rmSync(f.directory, { recursive: true }); fs.writeFileSync(f.directory, "blocked");
-    assert.throws(() => f.call("set-image-scale", { imageScale: 50 }));
-    assert.deepEqual(f.call("get-settings"), changed); assert.equal(f.events.length, 4);
-  } finally { f.close(); }
-});
-it("exposes read-only pose identities, never solutions or learner input", () => {
-  const f = fixture(); try {
-    f.records.set("a", { kind: "practice", messages: [
-      { role: "assistant", id: "m", content: [{ type: "toolCall", name: "problem", id: "p", arguments: { statement: "secret", modelSolution: "secret" } }] },
-      { role: "toolResult", toolName: "problem", toolCallId: "p" },
-    ] }); f.start();
-    assert.deepEqual(f.call("get-session-poses", { sessionId: "a" }), { sessionId: "a", poses: ['["m",0,"p","problem"]'] });
-    assert.equal(fs.existsSync(f.directory), false); assert.equal(f.events.length, 0);
-    for (const input of [null, { sessionId: "../a" }, { sessionId: "a", extra: 1 }]) assert.throws(() => f.call("get-session-poses", input));
-  } finally { f.close(); }
-});
-it("cleanup is idempotent and captured operations refuse after disable", () => {
-  const f = fixture(); try {
-    f.start(); const operation = f.handlers.get("get-settings")!; f.stop(); f.stop();
-    assert.equal(f.handlers.size, 0); assert.throws(() => operation(undefined), /disabled/);
-  } finally { f.close(); }
+  const none = fixture({ slots: { vision: null }, models: [] }); try { await assert.rejects(none.call("transcribe", { sessionId: "s1", images: [image] }), /No model is set/); } finally { none.close(); }
 });

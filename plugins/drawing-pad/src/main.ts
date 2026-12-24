@@ -1,246 +1,100 @@
-import type { PluginAction, PluginActionContext, PluginFrontendContext, PluginSettingsSchema, PluginSurfaceProps, PluginWidgetHandle } from "learnharness-plugin-api";
-import { abortable } from "./abort.ts";
-import { exportSheet } from "./capture.ts";
-import { acceptedPoseKeys, occurrenceKey, parsePoseResponse } from "./poses.ts";
-import { colorError, imageScaleError, parseSettings, type Settings } from "./settings.ts";
-import { mountSheet, type MountedSheet } from "./sheet.ts";
-import { Sheets, type SessionSheet } from "./state.ts";
-import { appendDrawing } from "./submission.ts";
-import { PEN } from "./icons.ts";
-import { appPalette, recolorReference } from "./theme.ts";
-type SessionAction = Extract<PluginActionContext, { surface: "session" }>;
-interface OpenPad {
-  session: SessionSheet;
-  controller: AbortController;
-  handle?: PluginWidgetHandle<PluginSurfaceProps>;
-  mounted?: MountedSheet;
-  closed: boolean;
-}
-export async function activate(ctx: PluginFrontendContext): Promise<() => void> {
-  let disposed = false, open: OpenPad | undefined, current: Settings | undefined;
-  let settings: PluginWidgetHandle<PluginSettingsSchema> | undefined;
-  const cleanups: (() => void)[] = [];
-  const paletteController = new AbortController();
-  let appliedPalette = appPalette().key, paletteTask: Promise<void> | undefined;
-  // Opaque public path strings are associated ONLY on an actual contextual click.
-  // No route parsing or global-current-session inference is used for targeting.
-  const pageSessions = new Map<string, string>();
-  const sheets = new Sheets(() => {
-    if (!disposed && !ctx.signal.aborted) {
-      ctx.refreshActions(); ctx.refreshSubmissions();
-      if (current && [...sheets.sessions.values()].some(state => state.draft && state.draft.palette !== appPalette().key))
-        void refreshPalette().catch(report);
-    }
-  }, state => { if (open?.session === state) close(open); }, activeInk);
-  function close(pad: OpenPad): void {
-    if (pad.closed) return;
-    pad.closed = true;
-    if (open === pad) open = undefined;
-    pad.mounted?.dispose(); pad.controller.abort(); pad.handle?.dispose();
-    sheets.dropUntouched(pad.session);
+import type { PluginAction, PluginActionContext, PluginFrontendContext, PluginSessionControl } from "learnharness-plugin-api";
+import { element, message } from "./dom.ts";
+import { ICONS } from "./icons.ts";
+import { mountLibrary } from "./library.ts";
+import { occurrenceKey, type Doc } from "./model.ts";
+import { mountPad, type Pad } from "./pad.ts";
+import { pictures } from "./paint.ts";
+import { questionFor, startingPick } from "./question.ts";
+import { attach, inputOccurrence } from "./send.ts";
+import { attached, markSent, sameInk } from "./send-sheet.ts";
+import { Book, ToolStore } from "./store.ts";
+
+const SESSIONS: ("teaching" | "practice")[] = ["teaching", "practice"];
+export async function activate(ctx: PluginFrontendContext): Promise<void> {
+  const report = (error: unknown) => { if (!ctx.signal.aborted) console.error("Drawing Pad:", error); };
+  const tools = new ToolStore(ctx.call, report), books = new Map<string, Book>();
+  let open: { sessionId: string | undefined; controller: AbortController; pad?: Pad } | undefined;
+  let wanted: Doc | undefined; // A page chosen in Pages, opened once its lesson is in front.
+  const close = () => { const current = open; open = undefined; current?.pad?.dispose(); current?.controller.abort(); ctx.refreshActions(); };
+  ctx.cleanup(() => { close(); attached.clear(); });
+
+  /** Keep this window's undo history, unless another window saved newer work. */
+  async function load(read: () => Promise<{ doc: Doc } | null>, matching: (doc: Doc) => boolean): Promise<Book | undefined> {
+    const mine = [...books.values()].filter(book => matching(book.doc)).sort((a, b) => b.doc.updatedAt - a.doc.updatedAt)[0];
+    await mine?.flush();
+    const saved = await read();
+    if (mine && (!saved || mine.saveError || (saved.doc.id === mine.doc.id && saved.doc.updatedAt <= mine.doc.updatedAt))) return mine;
+    return saved ? Book.load(ctx.call, saved) : undefined;
   }
-  function toggle(context: SessionAction): void {
-    if (!context.view) throw new Error("This LearnHarness build does not expose the session view context required by Drawing Pad.");
-    const hadState = sheets.sessions.has(context.sessionId);
-    const state = sheets.session(context.sessionId, context.kind);
-    const wasOpen = open?.session === state;
-    pageSessions.set(ctx.app.pathname(), state.id);
-    sheets.observePoses(state, acceptedPoseKeys(context.view.messages), !hadState);
-    if (wasOpen) { if (open?.session === state) close(open); return; }
-    if (open) close(open);
-    // Acceptance can empty a sheet while it is closed. Apply the same empty-
-    // sheet policy as close before deciding whether this mount needs a reference.
-    sheets.dropUntouched(state);
-    const pad: OpenPad = { session: state, controller: new AbortController(), closed: false };
-    open = pad;
-    try {
-      pad.handle = ctx.ui.openSurface(context.surfaceTarget, {
-        title: "Drawing pad", background: "opaque",
-        content(container, signal) {
-          if (pad.closed || signal.aborted) return;
-          const mounted = mountSheet(container, ctx, sheets, state, context.view.input, signal);
-          pad.mounted = mounted;
-          return () => {
-            mounted.dispose();
-            // Content mounts can be replayed by the host (e.g. development
-            // StrictMode). Only the latest, genuinely departed mount owns close.
-            queueMicrotask(() => {
-              if (pad.mounted !== mounted) return;
-              pad.mounted = undefined;
-              close(pad);
-            });
-          };
-        },
-        onClose: () => close(pad),
-      }, { signal: pad.controller.signal });
-      if (pad.closed) pad.handle.dispose();
-    } catch (error) { close(pad); throw error; }
+  function show(control: PluginSessionControl | undefined, loading: Promise<Book>): void {
+    close();
+    const controller = new AbortController(), current: NonNullable<typeof open> = { sessionId: control?.sessionId, controller };
+    open = current;
+    const leave = () => { if (open === current) close(); };
+    const props = { title: "Drawing page", background: "opaque" as const, fullScreen: true, onClose: leave, content(container: HTMLElement, signal: AbortSignal) {
+      const status = element("div", "dp-loading", `<p role="status">Opening your page…</p><button type="button" class="dp-text dp-outline">Close</button>`);
+      status.querySelector("button")!.onclick = leave; container.append(status);
+      loading.then(book => {
+        if (signal.aborted) return;
+        books.set(book.doc.id, book); status.remove();
+        const pad = mountPad(container, ctx, { book, tools, control, onClose: leave, onPages: () => { leave(); ctx.app.openView("pages"); } }, signal);
+        current.pad = pad; signal.addEventListener("abort", () => { pad.dispose(); }, { once: true }); ctx.refreshActions();
+      }).catch(error => { status.querySelector("p")!.textContent = `Could not open the page: ${message(error)}`; });
+    } };
+    try { if (control) ctx.ui.openSurface(control.surfaceTarget, props, { signal: controller.signal }); else ctx.ui.openSurface(props, { signal: controller.signal }); }
+    catch (error) { leave(); throw error; }
   }
-  const action: PluginAction = {
-    id: "draw", icon: PEN,
-    shortcut: { scope: { sessions: ["teaching", "practice"] }, defaultBinding: "mod+shift+d" },
-    // A readonly string accessor uses public pathname + our click-time mapping;
-    // no state capture occurs in disabled/render-time predicates.
-    get name() {
-      const id = pageSessions.get(ctx.app.pathname());
-      const state = id ? sheets.sessions.get(id) : undefined;
-      return state && sheets.pending(state) ? "Draw (unsent)" : "Draw";
-    },
-    run(context) { if (context.surface === "session") toggle(context); },
-  };
-  function editingPad(context: PluginActionContext): MountedSheet | undefined {
-    if (disposed || ctx.signal.aborted || context.surface !== "session" || !open || open.closed ||
-      open.session.id !== context.sessionId || open.session.kind !== context.kind) return;
-    const mounted = open.mounted;
-    return mounted?.canUseEditingShortcuts() ? mounted : undefined;
+  function toggle(context: Extract<PluginActionContext, { surface: "session" }>): void {
+    if (open?.sessionId === context.sessionId) { close(); return; }
+    const control = ctx.sessions.current();
+    if (!control || control.sessionId !== context.sessionId) throw new Error("This lesson is not ready yet. Try again.");
+    const view = context.view, occurrence = inputOccurrence(view.input) ?? null, key = occurrence && occurrenceKey(occurrence);
+    show(control, load(() => ctx.call("find", { sessionId: view.sessionId, occurrence }), doc => doc.sessionId === view.sessionId &&
+      (key ? !!doc.question.occurrence && occurrenceKey(doc.question.occurrence) === key : !doc.question.occurrence && doc.sent === "no"))
+      .then(book => {
+        if (!book) return Book.create(ctx.call, { sessionId: view.sessionId, session: view.title, ...questionFor(view.input), pick: startingPick(view.input) });
+        if (!book.doc.revealed && questionFor(view.input).revealed) book.update({ revealed: true });
+        return book;
+      }));
   }
-  const undoAction: PluginAction = {
-    id: "undo", name: "Undo drawing",
-    shortcut: { scope: { sessions: ["teaching", "practice"] }, defaultBinding: "mod+z" },
-    disabled: context => !editingPad(context)?.canUndo(),
-    run(context) { editingPad(context)?.undo(); },
-  };
-  const toggleToolsAction: PluginAction = {
-    id: "toggle-pen-eraser", name: "Toggle pen/eraser",
-    shortcut: { scope: { sessions: ["teaching", "practice"] }, defaultBinding: "mod+shift+e" },
-    disabled: context => !editingPad(context),
-    run(context) { editingPad(context)?.togglePenEraser(); },
-  };
-  const handAction: PluginAction = {
-    id: "hand", name: "Hand",
-    shortcut: { scope: { sessions: ["teaching", "practice"] }, defaultBinding: "mod+shift+h" },
-    disabled: context => !editingPad(context),
-    run(context) { editingPad(context)?.selectHand(); },
-  };
-  const rows = (value: Settings): PluginSettingsSchema["rows"] => [...([
-    { key: "darkInkColor", label: "Dark mode ink color" },
-    { key: "lightInkColor", label: "Light mode ink color" },
-  ] as const).map(({ key, label }) => ({
-    key, type: "text" as const, label, value: value[key],
-    description: "Six-digit hex color. Recolors all unsent ink when this app theme mode is active.", validate: colorError,
-    async onChange(color: string) { applySettings(await ctx.call("set-ink-color", { [key]: color })); },
-  })), {
-    key: "imageScale", type: "number", label: "Image scale", value: value.imageScale, min: 0, max: 100,
-    description: "Export percentage (default 50%). Applied before the fixed 2000 × 2000 pixel cap. Does not change the drawing surface.",
-    validate: imageScaleError,
-    async onChange(imageScale) { applySettings(await ctx.call("set-image-scale", { imageScale })); },
-  }];
-  function applySettings(value: unknown): void {
-    if (disposed || ctx.signal.aborted) return;
-    const next = parseSettings(value);
-    if (current && next.revision <= current.revision) return;
-    current = next; sheets.setImageScale(next.imageScale);
-    const palette = appPalette();
-    sheets.setInkForPalette(activeInk(), palette.key);
-    if (palette.key !== appliedPalette || [...sheets.sessions.values()].some(state => state.draft && state.draft.palette !== palette.key))
-      void refreshPalette().catch(report);
-    if (settings) settings.update({ rows: rows(next) });
-    else settings = ctx.registerSettings({ rows: rows(next) });
-  }
-  function activeInk(): string { return appPalette().mode === "light" ? current!.lightInkColor : current!.darkInkColor; }
-  function refreshPalette(): Promise<void> {
-    if (paletteTask) return paletteTask;
-    paletteTask = (async () => {
-      while (!disposed && !ctx.signal.aborted && current) {
-        const palette = appPalette();
-        const backgrounds = new Map<SessionSheet, { id: number; background: string; backgroundColor: string }>();
-        for (const state of sheets.sessions.values()) {
-          const draft = state.draft;
-          if (draft && draft.palette !== palette.key) backgrounds.set(state,
-            { id: draft.id, ...await recolorReference(draft, ctx, paletteController.signal) });
-        }
-        if (disposed || ctx.signal.aborted) return;
-        if (palette.key !== appPalette().key) continue;
-        appliedPalette = palette.key;
-        sheets.setPalette(activeInk(), palette.key, backgrounds);
-        if (palette.key === appPalette().key) return;
-      }
-    })().finally(() => { paletteTask = undefined; });
-    return paletteTask;
-  }
-  let settingsRead: Promise<void> = Promise.resolve();
-  function refreshSettings(): Promise<void> {
-    settingsRead = settingsRead.catch(() => {}).then(async () => {
-      if (!disposed && !ctx.signal.aborted) applySettings(await ctx.call("get-settings"));
+  const reopen = (control: PluginSessionControl | undefined, doc: Doc) => show(control, load(() => ctx.call("get", { id: doc.id }), item => item.id === doc.id).then(book => book!));
+  ctx.sessions.onActive(session => {
+    const doc = wanted; wanted = undefined;
+    if (doc && doc.sessionId === session.sessionId) reopen(session, doc);
+  });
+
+  await tools.load().catch(report); // Default pens are fine when the saved ones cannot be read.
+  if (ctx.signal.aborted) return;
+  const editing = (context: PluginActionContext) => context.surface === "session" && open?.sessionId === context.sessionId && open.pad?.canEdit() ? open.pad : undefined;
+  const editAction = (id: string, name: string, defaultBinding: string, run: (pad: Pad) => void): PluginAction => ({
+    id, name, shortcut: { scope: { sessions: SESSIONS }, defaultBinding } as PluginAction["shortcut"],
+    disabled: context => !editing(context), run(context) { const pad = editing(context); if (pad) run(pad); },
+  });
+  ctx.registerAction({ id: "draw", name: "Draw", icon: ICONS.pen, shortcut: { scope: { sessions: SESSIONS }, defaultBinding: "mod+shift+d" }, run(context) { if (context.surface === "session") toggle(context); } });
+  ctx.registerAction(editAction("undo", "Undo drawing", "mod+z", pad => pad.undo()));
+  ctx.registerAction(editAction("redo", "Redo drawing", "mod+shift+z", pad => pad.redo()));
+  ctx.registerAction(editAction("toggle-pen-eraser", "Toggle pen/eraser", "mod+shift+e", pad => pad.togglePenEraser()));
+  ctx.registerAction(editAction("hand", "Finger draws or moves the page", "mod+shift+h", pad => pad.toggleFinger()));
+  ctx.placeAction({ id: "session-draw", actionId: "draw", location: "top-bar", sessions: SESSIONS });
+  ctx.registerView({ id: "pages", name: "Pages", mount(container, signal) {
+    mountLibrary(container, ctx, signal, (doc, lesson) => {
+      if (!lesson) { reopen(undefined, doc); return; }
+      wanted = doc; ctx.app.openSession(doc.sessionId);
     });
-    return settingsRead;
-  }
-  async function refreshPoses(state: SessionSheet, signal: AbortSignal): Promise<void> {
-    const ticket = ++state.readTicket;
-    const value = await abortable(ctx.call("get-session-poses", { sessionId: state.id }), signal);
-    signal.throwIfAborted();
-    if (disposed || sheets.sessions.get(state.id) !== state || ticket !== state.readTicket) return;
-    sheets.observePoses(state, parsePoseResponse(value, state.id));
-  }
-  const report = (error: unknown) => { if (!disposed && !ctx.signal.aborted) console.error("Drawing Pad resync failed; retaining existing work.", error); };
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    paletteController.abort();
-    if (open) close(open);
-    for (const cleanup of cleanups.splice(0)) cleanup();
-    settings?.dispose(); sheets.dispose(); pageSessions.clear();
-  };
-  ctx.cleanup(dispose);
-  cleanups.push(ctx.onNotification(event => {
-    if (event.pluginId === ctx.manifest.id && event.topic === "settings-changed") applySettings(event.data);
-  }));
-  cleanups.push(ctx.onAppEvent(event => {
-    if (event.type !== "turn-settled" && event.type !== "record-changed") return;
-    const state = sheets.sessions.get(event.chatId);
-    if (state?.kind === "practice") void refreshPoses(state, ctx.signal).catch(report);
-  }));
-  cleanups.push(ctx.onResync(() => {
-    void refreshSettings().catch(report);
-    for (const state of sheets.sessions.values()) if (state.kind === "practice") void refreshPoses(state, ctx.signal).catch(report);
-  }));
-  if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
-    const observer = new MutationObserver(() => { void refreshPalette().catch(report); });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
-    cleanups.push(() => observer.disconnect());
-  }
-  try {
-    await refreshSettings();
-    if (disposed || ctx.signal.aborted) return dispose;
-    cleanups.push(ctx.registerAction(action));
-    cleanups.push(ctx.registerAction(undoAction));
-    cleanups.push(ctx.registerAction(toggleToolsAction));
-    cleanups.push(ctx.registerAction(handAction));
-    cleanups.push(ctx.placeAction({ id: "session-draw", actionId: "draw", location: "top-bar", sessions: ["teaching", "practice"] }));
-    cleanups.push(ctx.registerSubmissionInterceptor({
-      id: "drawing", priority: 0,
-      hasPendingInput(target) {
-        const state = sheets.sessions.get(target.sessionId);
-        if (!state || !sheets.pending(state)) return false;
-        if (state.kind === "practice" && (target.type === "thinking" || target.type === "plugin-problem-submission") &&
-          !state.seenPoses.has(occurrenceKey(target.problem.occurrence))) return false;
-        return target.type === "text" || target.type === "thinking" || (target.type === "answer" && target.question.mode === "text");
-      },
-      async intercept(input, context) {
-        const state = sheets.sessions.get(context.sessionId);
-        if (!state) return;
-        context.signal.throwIfAborted();
-        if (open?.session === state) open.mounted?.flush();
-        if (state.kind === "practice") {
-          sheets.observePoses(state, acceptedPoseKeys(context.messages));
-          await refreshPoses(state, context.signal);
-        }
-        // Pose reads and palette rendering are asynchronous. Recheck the live
-        // palette after the last await, immediately before freezing the attempt.
-        do {
-          await abortable(refreshPalette(), context.signal);
-          paletteController.signal.throwIfAborted();
-        } while (appPalette().key !== appliedPalette || (state.draft && state.draft.palette !== appliedPalette));
-        context.signal.throwIfAborted();
-        const captured = sheets.capture(state);
-        if (!captured) return;
-        const result = captured.sendImage ? appendDrawing(input, await exportSheet(captured, context.signal)) : input;
-        context.signal.throwIfAborted();
-        if (state.draft?.id !== captured.draft.id) throw new Error("The captured drawing sheet was reset. Review the current input and submit again.");
-        context.onAccepted(() => { if (!disposed && !ctx.signal.aborted) sheets.accepted(captured); });
-        return result;
-      },
-    }));
-  } catch (error) { dispose(); throw error; }
-  return dispose;
+  } });
+  ctx.registerAction({ id: "open-pages", name: "Pages", icon: ICONS.pages, run() { wanted = undefined; ctx.app.openView("pages"); } });
+  ctx.placeAction({ id: "sidebar-pages", actionId: "open-pages", location: "sidebar" });
+  // Plugin-owned editors submit themselves; an added page rides along as thinking.
+  ctx.registerSubmissionInterceptor({ id: "drawing", intercept(input, context) {
+    const item = attached.get(context.sessionId), mine = item?.book.doc.question.occurrence;
+    if (!item || !mine || (context.type !== "plugin-question-answer" && context.type !== "plugin-problem-submission")) return;
+    const now = context.type === "plugin-question-answer" ? context.question.occurrence : context.problem.occurrence;
+    if (occurrenceKey(now) !== occurrenceKey(mine)) return;
+    const ink = item.book.pages, { pick } = item.book.doc;
+    if (item.transcript && !sameInk(item.transcript.ink, ink)) throw new Error("Your drawing changed after it was transcribed. Open it with Draw and add it again.");
+    const result = attach(input, { images: item.transcript === undefined ? ink.flatMap(page => pictures({ ...page, answer: null }, "My thinking")) : [], transcript: item.transcript?.text }, (context.channels as readonly string[]).includes("thinking"));
+    context.onAccepted(() => { attached.delete(context.sessionId); markSent(item.book, ink, pick); });
+    return result;
+  } });
 }

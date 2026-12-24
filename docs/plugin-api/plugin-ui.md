@@ -921,6 +921,7 @@ disposal performs cleanup without a close notification.
 export interface PluginSurfaceProps {
     title: string;
     background?: "dimmed" | "opaque";
+    fullScreen?: boolean;
     content: PluginUiContent;
     onClose?: () => void | Promise<void>;
 }
@@ -932,6 +933,7 @@ export interface PluginSurfaceProps {
 
 - [title](#pluginsurfaceprops-title)
 - [background](#pluginsurfaceprops-background)
+- [fullScreen](#pluginsurfaceprops-fullscreen)
 - [content](#pluginsurfaceprops-content)
 - [onClose](#pluginsurfaceprops-onclose)
 
@@ -949,6 +951,15 @@ Defaults to the translucent, blurred Chains-like background.
 
 ```ts
 background?: "dimmed" | "opaque";
+```
+
+### PluginSurfaceProps fullScreen
+
+Cover the whole window, not just the page body. The host then shows no close
+button, so the content must offer one. Escape still closes.
+
+```ts
+fullScreen?: boolean;
 ```
 
 ### PluginSurfaceProps content

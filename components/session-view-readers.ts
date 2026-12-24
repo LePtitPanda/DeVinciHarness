@@ -4,8 +4,13 @@ export interface ViewReaderRef<T> { current: (() => T) | null; changed?(): void 
 export interface NativeQuestionViewState {
   question: QuestionData;
   draft: Omit<PluginNativeQuestionViewDraft, "readingThinking">;
+  /** Keep the form's current contents for recovery if a submission fails. */
+  save(): void;
 }
-export type SessionInputViewReader = ViewReaderRef<PluginSessionViewInput>;
+export type SessionInputViewReader = ViewReaderRef<PluginSessionViewInput> & {
+  /** The mounted native question with its private grading data. Host use only. */
+  question?: () => NativeQuestionViewState | undefined;
+};
 export interface SessionViewTargets {
   text: Extract<PluginSubmissionTarget, { type: "text" }>;
   answer(question: QuestionData): Extract<PluginSubmissionTarget, { type: "answer" }> | undefined;

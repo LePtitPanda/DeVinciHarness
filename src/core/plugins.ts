@@ -204,6 +204,7 @@ export interface PluginView {
 	mount(container: HTMLElement, signal: AbortSignal): void | PluginCleanup | Promise<void | PluginCleanup>;
 }
 export type * from "./plugin-view-context.ts";
+export type * from "./plugin-sessions.ts";
 export type { PluginActionShortcut, PluginShortcutViewScope } from "./plugin-shortcuts.ts";
 export type PluginPageActionContext =
 	| { surface: "session"; sessionId: string; kind: "teaching" | "practice"; surfaceTarget: import("./plugin-ui.ts").PluginSurfaceTarget;
@@ -350,6 +351,9 @@ export interface PluginFrontendContext {
 	/** Re-read authoritative state after connection resync; missed events are not
 	 * replayed. Returns unsubscribe and expires with this activation. */
 	onResync(listener: () => void): () => void;
+	/** Live control of the session page in front of this window: read its view, submit
+	 * learner input and choose its model. Expires with activation. */
+	readonly sessions: import("./plugin-sessions.ts").PluginSessions;
 	/** Host navigation in this window; openView/openSettings target this plugin.
 	 * Navigation methods are inert after activation expiry and do not await mounts. */
 	app: {

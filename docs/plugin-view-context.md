@@ -126,11 +126,26 @@ and its own product behavior, not pretend that inspectable data is already visib
 - Capture failures are contained by existing plugin action error handling. No action
   runs if its originating view has gone away before capture.
 
-There is no public subscription/global mutable context API, screenshot service, raw keyboard
+There is no subscription to context changes, screenshot service, raw keyboard
 shortcut addition, or new session state model. A snapshot read does not finish dictation,
 request microphone access, persist drafts, invoke submission interceptors, process/grade,
 submit, acknowledge, or send a model request. It reports current typed/published values,
 not a forced flush of pending speech.
+
+## Session control
+
+`ctx.sessions` reaches the session page in front of this window from outside an action,
+for example from a full-screen editor. `current()` returns its `PluginSessionControl` or
+undefined; `onActive(listener)` reports pages coming to the front. The control's `signal`
+aborts when the learner leaves the page, and its methods then throw or reject.
+
+- `view()` captures the same fresh read-only context as an action.
+- `model()`, `acceptsImages()` and `setModel(model)` read and change this session's model.
+- `submit(submission)` sends `text`, `thinking` or `answer` input through the host's own
+  validation, interceptors and delivery. Its type must match the current `view().input`.
+  It resolves when the host accepts the input and rejects with a readable reason when
+  nothing was sent. Plugin-owned question and problem editors submit themselves; use a
+  submission interceptor for those. Submit only in response to a learner action.
 
 ## Host implementation and testing
 

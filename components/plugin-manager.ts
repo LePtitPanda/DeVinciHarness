@@ -5,6 +5,7 @@ import type {
 } from "@/src/core";
 
 import { preparePluginShortcut, copyPluginSubmissionTarget, preparePluginSubmissionInterceptor, type PluginSubmissionInterceptor, type PluginSubmissionTarget } from "../src/core/index.ts";
+import { currentSessionControl, onSessionControl } from "./plugin-session-controls.ts";
 import { orderSubmissionInterceptors, type SubmissionInterceptorRegistration } from "./plugin-submission-runner.ts";
 
 export type PluginMount = (container: HTMLElement, signal: AbortSignal) => ReturnType<PluginView["mount"]>;
@@ -462,6 +463,18 @@ export class PluginFrontendManager {
 			onNotification: listener => listen(life.notifications, listener),
 			onAppEvent: listener => listen(life.events, listener),
 			onResync: listener => listen(life.resyncs, listener),
+			sessions: {
+				current: () => this.current(life) ? currentSessionControl() : undefined,
+				onActive: listener => {
+					if (!this.current(life)) return () => {};
+					const off = onSessionControl(session => {
+						if (!this.current(life)) return;
+						try { listener(session); } catch (error) { this.report(life, error); }
+					});
+					this.addCleanup(life, off);
+					return off;
+				},
+			},
 			app: {
 				pathname: () => this.host.pathname(),
 				openHome: () => { if (this.current(life)) this.host.navigate("/"); },

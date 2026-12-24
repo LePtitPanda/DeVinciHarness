@@ -334,6 +334,18 @@ it("surface background defaults to dimmed and controlled presets preserve conten
 	assert.equal(mounts, 1); assert.equal(signal.aborted, false);
 }));
 
+it("a full-screen surface covers the window, leaves closing to its content and keeps the page lifetime", async () => withFixture(async f => {
+	const options = { signal: new AbortController().signal };
+	let handle!: Handle;
+	await act(async () => { handle = f.ui.openSurface(f.target(), { title: "Full", content: document.createElement("div"), background: "opaque", fullScreen: true }, options); });
+	const root = surface("Full");
+	assert.match(frame(root).className, /\bfixed inset-0\b/); assert.equal(root.querySelector('button[aria-label="Close"]'), null);
+	await act(async () => handle.dispose()); assert.equal(f.store.getSnapshot().length, 0);
+	await f.open("Page", () => {});
+	assert.match(frame(surface("Page")).className, /\babsolute inset-0\b/); assert.ok(surface("Page").querySelector('button[aria-label="Close"]'));
+	assert.throws(() => f.ui.openSurface(f.target(), { title: "Invalid", content: document.createElement("div"), fullScreen: "yes" } as unknown as PluginSurfaceProps, options), /fullScreen must be a boolean/);
+}));
+
 it("surface background rejects unsupported open/update values without publishing or mutating accepted props", async () => withFixture(async f => {
 	const options = { signal: new AbortController().signal };
 	for (const background of ["transparent", "", null, 0]) {

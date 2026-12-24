@@ -13,7 +13,7 @@ building or exercising it: plugins are trusted local code, not sandboxed extensi
 | [UI Showcase](../plugins/ui-showcase/README.md) | Runnable Community developer gallery | All 15 public UI methods, controlled values, family-local Reset and overlay ownership |
 | [Flashcards](../plugins/flashcards/README.md) | Core source reference | A complete feature: knowledge/document input, durable worker outcomes, plugin-owned storage, tree, review surfaces and settings |
 | [Coding questions](../plugins/coding-questions/README.md) | Core source reference | Teaching questions and repeated practice submissions, controlled editors, processing observations and saved-result rendering |
-| [Drawing Pad](../plugins/drawing-pad/README.md) | Core source reference | Session-context actions, shortcuts, surfaces, learner-submission image attachment and acknowledgment-aware draft consumption |
+| [Drawing Pad](../plugins/drawing-pad/README.md) | Core source reference | Session-context actions, shortcuts, full-screen surfaces, session control, saved pages, and learner-submission image attachment |
 | [Rich code blocks](../plugins/rich-code-blocks/README.md) | Core source reference | Conditional fence renderers, additive instructions, settings synchronization, local assets and bounded rendering |
 
 Hello is the smallest place to begin. The official source projects are the primary
@@ -178,28 +178,20 @@ practice conclusion; the host's native lifecycle remains authoritative.
 Read the [README](../plugins/drawing-pad/README.md),
 [view context](plugin-view-context.md) and [session-extension contract](plugin-session-extension-contract.md).
 
-1. [`src/main.ts`](../plugins/drawing-pad/src/main.ts): contextual actions and scoped
-   shortcuts, captured native surface target, settings and submission interception.
-2. [`src/reference.ts`](../plugins/drawing-pad/src/reference.ts) and
-   [`src/poses.ts`](../plugins/drawing-pad/src/poses.ts): respect host-selected input,
-   reveal/availability and accepted-pose occurrences rather than reconstructing them.
-3. [`src/state.ts`](../plugins/drawing-pad/src/state.ts) and
-   [`src/submission.ts`](../plugins/drawing-pad/src/submission.ts): captured revisions,
-   acknowledgment-aware consumption and additive native image attachment.
-4. [`src/sheet.ts`](../plugins/drawing-pad/src/sheet.ts),
-   [`src/strokes.ts`](../plugins/drawing-pad/src/strokes.ts) and
-   [`src/geometry.ts`](../plugins/drawing-pad/src/geometry.ts): plugin-owned drawing,
-   gestures, camera and bounded export geometry. Then
-   [`src/capture.ts`](../plugins/drawing-pad/src/capture.ts) and
-   [`src/fonts.ts`](../plugins/drawing-pad/src/fonts.ts) for cancellation-aware capture.
-5. [`src/backend.ts`](../plugins/drawing-pad/src/backend.ts),
-   [`src/settings.ts`](../plugins/drawing-pad/src/settings.ts),
-   [`tests/`](../plugins/drawing-pad/tests/) and
-   [`scripts/build.mjs`](../plugins/drawing-pad/scripts/build.mjs): preferences,
-   public learning reads, validation, fixtures and notices.
+1. [`src/main.ts`](../plugins/drawing-pad/src/main.ts): contextual actions and scoped shortcuts, a full-screen surface,
+   a sidebar view, `ctx.sessions`, and an interceptor for plugin-owned editors.
+2. [`src/question.ts`](../plugins/drawing-pad/src/question.ts) and [`src/send.ts`](../plugins/drawing-pad/src/send.ts): respect host-selected
+   input, reveal and occurrences; route one page to the matching learner input.
+3. [`src/send-sheet.ts`](../plugins/drawing-pad/src/send-sheet.ts): preview, model switch and submission through
+   the session control, with readable failures.
+4. [`src/model.ts`](../plugins/drawing-pad/src/model.ts), [`src/paint.ts`](../plugins/drawing-pad/src/paint.ts) and
+   [`src/pad.ts`](../plugins/drawing-pad/src/pad.ts): ink data, bounded export, and pen, touch and palm input.
+5. [`src/store.ts`](../plugins/drawing-pad/src/store.ts), [`src/backend.ts`](../plugins/drawing-pad/src/backend.ts) and
+   [`src/transcribe.ts`](../plugins/drawing-pad/src/transcribe.ts): autosaved pages in plugin data, and host
+   inference with question context and no answer keys.
 
-Drawing state is per-window memory, not a durable editable answer store. The host
-still owns submission acceptance, image processing and model image-capability rules.
+Pages are durable plugin data. The host still owns submission acceptance, image
+processing and model image-capability rules.
 
 ### Rich code blocks: conditional rendering and bundled assets
 
@@ -284,7 +276,7 @@ behavior.
 | --- | --- | --- |
 | Flashcards | `npm run build`; `npm test` with its additional DOM-test prerequisite | `linkedom` is used by tests but not declared locally; the checkout supplies it. Native harness needs `puppeteer-core`, Chrome, Electron Node and a matching standalone host/digest. |
 | Coding questions | `npm run typecheck`, `npm test`, `npm run build`; `npm run test:browser` with Chrome | Unit tests launch real local Node processes. Browser host/Markdown are mocked. Native teaching harness needs a matching standalone host, Chrome and checkout macOS Electron; it is not a practice-turn check. |
-| Drawing Pad | `npm run typecheck`, `npm test`, `npm run build` | `test:browser` imports private checkout host components/assets and dependencies; the exported kit alone cannot run it. No `test:native` script. |
+| Drawing Pad | `npm run typecheck`, `npm test`, `npm run build` | Unit tests cover ink, storage and submission routing. Pointer input and layout need a real browser host. |
 | Rich code blocks | `npm run typecheck`, `npm test`, `npm run build`; `npm run test:browser` with Chrome | Browser fixture uses built bundles and real rendering libraries with a mocked host. No `test:native` script. |
 | UI Showcase | `npm run typecheck`, `npm test`, `npm run build` | Native harness needs a matching standalone host/digest, readiness flag, Chrome and Electron Node; unit UI recorders do not establish real native layout/focus. |
 

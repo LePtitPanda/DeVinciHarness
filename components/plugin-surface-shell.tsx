@@ -44,10 +44,11 @@ function enterRegion(boundary: SurfaceBoundary, root: HTMLElement, remembered = 
 }
 
 /** A view, not a modal: no trap, global hiding, viewport portal or scroll lock. */
-export function PluginSurface({ pluginId, title, background = "dimmed", onClose, runtime, boundary, opener, children }: {
+export function PluginSurface({ pluginId, title, background = "dimmed", fullScreen = false, onClose, runtime, boundary, opener, children }: {
 	pluginId?: string;
 	title: string;
 	background?: PluginSurfaceProps["background"];
+	fullScreen?: boolean;
 	onClose?: () => void | Promise<void>;
 	runtime: SurfaceRuntime;
 	boundary: SurfaceBoundary;
@@ -104,15 +105,15 @@ export function PluginSurface({ pluginId, title, background = "dimmed", onClose,
 		<div ref={root} data-plugin-session-surface="" data-plugin-shortcut-owner={pluginId} data-interaction-layer={layer.id}
 			role="region" aria-label={title} style={{ display: "contents" }}>
 			<div data-plugin-session-surface-frame="" tabIndex={-1} aria-label={title}
-				className={`pointer-events-auto absolute inset-0 flex min-h-0 flex-col overflow-hidden outline-none ${background === "opaque" ? "bg-background" : "bg-background/80 backdrop-blur-sm"}`}
+				className={`pointer-events-auto ${fullScreen ? "fixed" : "absolute"} inset-0 flex min-h-0 flex-col overflow-hidden outline-none ${background === "opaque" ? "bg-background" : "bg-background/80 backdrop-blur-sm"}`}
 				style={{ zIndex: 100 + layer.order }}>
 			<div className="min-h-0 w-full flex-1 overflow-y-auto">{children}</div>
-			<button type="button" onClick={close} aria-label="Close" title="Close"
+			{!fullScreen && <button type="button" onClick={close} aria-label="Close" title="Close"
 				className="absolute right-2 top-2 z-10 size-7 rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
 				<svg viewBox="0 0 16 16" className="mx-auto size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
 					<path d="M4 4l8 8M12 4l-8 8" />
 				</svg>
-			</button>
+			</button>}
 			</div>
 			{/* Same INTEGER rank, after the frame: even passive z-50 tooltips
 			    paint above this frame, while the host remains below newer views.
