@@ -13,6 +13,7 @@
  * applied — re-importing it reproduces what is on screen.
  */
 
+import { downloadFile } from "@/components/artifacts/download";
 import { useRef, useState } from "react";
 import { CheckIcon, DownloadIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -54,14 +55,8 @@ function Preview({ theme }: { theme: Theme }) {
 	);
 }
 
-/** Save a JSON file through a transient object URL (browser + Electron). */
 function downloadJson(filename: string, data: unknown) {
-	const url = URL.createObjectURL(new Blob([`${JSON.stringify(data, null, "\t")}\n`], { type: "application/json" }));
-	const a = document.createElement("a");
-	a.href = url;
-	a.download = filename;
-	a.click();
-	URL.revokeObjectURL(url);
+	downloadFile(filename, `${JSON.stringify(data, null, "\t")}\n`, "application/json");
 }
 
 /** The Theme row of Settings → Appearance (see the file header). */

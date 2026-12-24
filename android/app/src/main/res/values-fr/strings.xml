@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="starting">Démarrage…</string>
+	<string name="first_start">Première installation… %1$d fichiers</string>
+	<string name="reopen">Ferme puis rouvre l\'application pour réessayer.</string>
+	<string name="working">Travail sur ton cours</string>
+	<string name="work_channel">Travail en cours</string>
+	<string name="saved">Enregistré</string>
+	<string name="not_saved">Le fichier n\'a pas pu être enregistré.</string>
+	<string name="no_app">Aucune application de cette tablette ne peut faire ça.</string>
+</resources>

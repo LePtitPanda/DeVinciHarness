@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="app_name">DeVinciHarness</string>
+	<string name="app_name" translatable="false">DeVinciHarness</string>
 	<style name="App" parent="android:Theme.DeviceDefault.DayNight">
 		<item name="android:windowNoTitle">true</item>
 		<item name="android:windowActionBar">false</item>

@@ -23,10 +23,21 @@ export function slugFilename(title: string): string {
  *  after the click — Chromium keeps the download alive past the revoke. */
 export function downloadFile(name: string, content: string | Uint8Array<ArrayBuffer>, mime: string): void {
 	const blob = new Blob([content], { type: mime });
+	if (document.documentElement.hasAttribute("data-lh-tablet")) { void downloadOnTablet(name, blob); return; }
 	const url = URL.createObjectURL(blob);
+	clickLink(url, name);
+	URL.revokeObjectURL(url);
+}
+
+function clickLink(url: string, name: string) {
 	const a = document.createElement("a");
 	a.href = url;
 	a.download = name;
 	a.click();
-	URL.revokeObjectURL(url);
+}
+
+/** The Android app can only save what the server sends; see app/api/downloads. */
+async function downloadOnTablet(name: string, blob: Blob) {
+	const response = await fetch(`/api/downloads?name=${encodeURIComponent(name)}`, { method: "POST", headers: { "Content-Type": blob.type }, body: blob });
+	if (response.ok) clickLink((await response.json() as { url: string }).url, name);
 }

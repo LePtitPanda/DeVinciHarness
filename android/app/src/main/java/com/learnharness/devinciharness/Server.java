@@ -34,11 +34,15 @@ final class Server {
 	/** Fixed when free: the page's saved preferences belong to its address, port included. */
 	private static final int PORT = 47615;
 	private static final int LOG_LINES = 200;
+	/** src/server/android.ts prints this, followed by 1 or 0. */
+	private static final String WORKING = "[lh-android] working ";
 
 	interface Listener {
 		void onProgress(String message);
 		void onReady();
 		void onFailed(String message);
+		/** The AI started answering, or an import started. */
+		default void onWorking() {}
 	}
 
 	final String secret = randomSecret();
@@ -71,7 +75,7 @@ final class Server {
 		try {
 			File root = unpack();
 			port = freePort();
-			progress("Starting…");
+			progress(context.getString(R.string.starting));
 			process = node(root, "server.js").redirectErrorStream(true).start();
 			Process current = process;
 			new Thread(() -> pump(current, this::log), "server-log").start();
@@ -83,6 +87,7 @@ final class Server {
 			});
 			int code = current.waitFor();
 			ready = false;
+			working(false);
 			fail("The app's server stopped (code " + code + ").");
 		} catch (Exception error) {
 			Log.e(TAG, "server failed", error);
@@ -154,7 +159,7 @@ final class Server {
 				try (OutputStream out = new FileOutputStream(file)) {
 					for (int n; (n = zip.read(buffer)) > 0; ) out.write(buffer, 0, n);
 				}
-				if (++count % 250 == 0) progress("Setting up for the first time… " + count + " files");
+				if (++count % 250 == 0) progress(context.getString(R.string.first_start, count));
 			}
 		}
 		JSONArray links = new JSONArray(new String(Files.readAllBytes(new File(temporary, "links.json").toPath()), StandardCharsets.UTF_8));
@@ -210,7 +215,24 @@ final class Server {
 		}
 	}
 
+	/** A call to the server made by the shell itself rather than by a page. */
+	HttpURLConnection request(String address) throws IOException {
+		HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+		connection.setRequestProperty("x-learnharness-desktop", secret);
+		connection.setConnectTimeout(5000);
+		connection.setReadTimeout(120000);
+		return connection;
+	}
+
+	private void working(boolean now) {
+		main.post(() -> {
+			WorkService.set(context, now);
+			if (now) for (Listener listener : new ArrayList<>(listeners)) listener.onWorking();
+		});
+	}
+
 	private void log(String line) {
+		if (line.startsWith(WORKING)) { working(line.endsWith("1")); return; }
 		Log.i(TAG, line);
 		synchronized (log) {
 			log.add(line);

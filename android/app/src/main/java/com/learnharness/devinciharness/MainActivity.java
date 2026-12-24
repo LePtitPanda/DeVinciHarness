@@ -1,30 +1,56 @@
 package com.learnharness.devinciharness;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.MediaStore;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
+import android.webkit.MimeTypeMap;
+import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /** Shows the app's own local pages; every other link opens in the browser. */
 public class MainActivity extends Activity implements Server.Listener {
 	private static final Set<String> EXTERNAL = Set.of("http", "https", "mailto");
+	private static final int PICK = 1, SAVE = 2, MICROPHONE = 3, NOTIFICATIONS = 4;
 	private Server server;
 	private FrameLayout root;
 	private TextView status;
 	private WebView web;
+	private ValueCallback<Uri[]> picking;
+	private Uri photo;
+	private String saving;
+	private PermissionRequest listening;
 
 	@Override protected void onCreate(Bundle state) {
 		super.onCreate(state);
@@ -40,13 +66,15 @@ public class MainActivity extends Activity implements Server.Listener {
 		status.setTextIsSelectable(true);
 		int space = (int) (24 * getResources().getDisplayMetrics().density);
 		status.setPadding(space, space, space, space);
-		status.setText("Starting…");
+		status.setText(R.string.starting);
 		root.addView(status);
 		setContentView(root);
 		getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
 		server = ((App) getApplication()).server();
 		server.start(this);
 	}
+
+	private boolean ours(Uri address) { return address != null && (address + "/").startsWith(server.url() + "/"); }
 
 	@Override protected void onDestroy() {
 		server.remove(this);
@@ -58,7 +86,7 @@ public class MainActivity extends Activity implements Server.Listener {
 
 	@Override public void onFailed(String message) {
 		if (web != null) { root.removeView(web); web.destroy(); web = null; }
-		status.setText(message + "\n\nClose and reopen the app to try again.");
+		status.setText(message + "\n\n" + getString(R.string.reopen));
 		status.setVisibility(View.VISIBLE);
 	}
 
@@ -83,14 +111,137 @@ public class MainActivity extends Activity implements Server.Listener {
 				}
 				return true;
 			}
+			/** Android may end the page's process to free memory; the server and everything saved are still there. */
+			@Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+				root.removeView(view);
+				view.destroy();
+				if (web == view) { web = null; onReady(); }
+				return true;
+			}
 			@Override public void onPageFinished(WebView view, String url) { status.setVisibility(View.GONE); }
+		});
+		web.setWebChromeClient(new WebChromeClient() {
+			@Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams wanted) {
+				if (picking != null) picking.onReceiveValue(null);
+				picking = callback;
+				return pick(wanted);
+			}
+			/** Only dictation asks for something, and only the app's own pages may. */
+			@Override public void onPermissionRequest(PermissionRequest request) {
+				if (!ours(request.getOrigin()) || !List.of(request.getResources()).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) { request.deny(); return; }
+				if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { allowMicrophone(request); return; }
+				listening = request;
+				requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, MICROPHONE);
+			}
+		});
+		web.setDownloadListener((url, agent, disposition, type, length) -> {
+			if (!ours(Uri.parse(url))) return;
+			saving = url;
+			Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+				.setType(type == null || type.isEmpty() ? "application/octet-stream" : type.split(";")[0].trim())
+				.putExtra(Intent.EXTRA_TITLE, fileName(url, disposition));
+			open(save, SAVE);
 		});
 		root.addView(web);
 		web.loadUrl(origin);
 	}
 
+	private static void allowMicrophone(PermissionRequest request) { request.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE }); }
+
+	@Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+		if (code != MICROPHONE || listening == null) return;
+		if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) allowMicrophone(listening); else listening.deny();
+		listening = null;
+	}
+
+	private boolean pick(WebChromeClient.FileChooserParams wanted) {
+		photo = null;
+		if (wanted.isCaptureEnabled()) {
+			photo = PhotoProvider.next(this);
+			Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo)
+				.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+			camera.setClipData(ClipData.newRawUri("", photo));
+			return open(camera, PICK);
+		}
+		// A page may ask for ".md"; Android only knows types, and an unknown one must not hide the file.
+		Set<String> types = new LinkedHashSet<>();
+		for (String accept : wanted.getAcceptTypes()) for (String one : accept.split(",")) {
+			String type = one.trim();
+			if (type.startsWith(".")) type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(type.substring(1).toLowerCase(Locale.ROOT));
+			types.add(type == null || type.isEmpty() ? "*/*" : type);
+		}
+		Intent files = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+			.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, wanted.getMode() != WebChromeClient.FileChooserParams.MODE_OPEN);
+		if (!types.isEmpty() && !types.contains("*/*")) files.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+		return open(files, PICK);
+	}
+
+	/** Opens another app's screen, and says so when nothing on the tablet can. */
+	private boolean open(Intent intent, int code) {
+		try { startActivityForResult(intent, code); return true; }
+		catch (ActivityNotFoundException none) {
+			if (code == PICK) picking = null;
+			say(R.string.no_app);
+			return false;
+		}
+	}
+
+	@Override protected void onActivityResult(int code, int result, Intent data) {
+		if (code == SAVE) {
+			if (result == RESULT_OK && data != null && data.getData() != null) save(saving, data.getData());
+			return;
+		}
+		if (code != PICK || picking == null) return;
+		List<Uri> found = new ArrayList<>();
+		if (result == RESULT_OK && photo != null) found.add(photo);
+		else if (result == RESULT_OK && data != null && data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) found.add(data.getClipData().getItemAt(i).getUri());
+		else if (result == RESULT_OK && data != null && data.getData() != null) found.add(data.getData());
+		picking.onReceiveValue(found.isEmpty() ? null : found.toArray(new Uri[0]));
+		picking = null;
+	}
+
+	/** The server names its files with RFC 5987, which Android's own helper does not read. */
+	private static String fileName(String url, String disposition) {
+		if (disposition != null) for (String part : disposition.split(";")) {
+			String value = part.trim();
+			if (value.toLowerCase(Locale.ROOT).startsWith("filename*=utf-8''")) return Uri.decode(value.substring(17));
+		}
+		return URLUtil.guessFileName(url, disposition, null);
+	}
+
+	private void save(String url, Uri target) {
+		new Thread(() -> {
+			int message = R.string.saved;
+			try {
+				HttpURLConnection connection = server.request(url);
+				if (connection.getResponseCode() != 200) throw new IOException("HTTP " + connection.getResponseCode());
+				try (InputStream in = connection.getInputStream(); OutputStream out = getContentResolver().openOutputStream(target, "wt")) { in.transferTo(out); }
+			} catch (IOException | RuntimeException error) {
+				Log.e("DeVinciHarness", "could not save", error);
+				message = R.string.not_saved;
+			}
+			int result = message;
+			runOnUiThread(() -> say(result));
+		}, "save").start();
+	}
+
+	private void say(int message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
+
+	/** Android 13+ shows the "working" notification only with permission: asked once, when it first matters. */
+	@Override public void onWorking() {
+		SharedPreferences asked = getPreferences(MODE_PRIVATE);
+		if (asked.getBoolean("notifications", false) || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+		asked.edit().putBoolean("notifications", true).apply();
+		requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, NOTIFICATIONS);
+	}
+
+	/** An open menu, panel or drawing page closes first; then one screen back; then the app steps aside. */
 	private void back() {
-		if (web != null && web.canGoBack()) web.goBack();
-		else moveTaskToBack(true);
+		if (web == null) { moveTaskToBack(true); return; }
+		web.evaluateJavascript("window.lhBack ? window.lhBack() : false", closed -> {
+			if ("true".equals(closed) || web == null) return;
+			if (web.canGoBack()) web.goBack();
+			else moveTaskToBack(true);
+		});
 	}
 }

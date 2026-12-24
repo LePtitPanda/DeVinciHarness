@@ -5,5 +5,6 @@ export async function register() {
 		const { initializePlugins } = await import("./src/server/plugins.ts");
 		try { await initializePlugins(); }
 		catch (error) { console.error("[plugins] Initialization failed; plugin management will report the error:", error); }
+		if (process.env.LH_ANDROID === "1") (await import("./src/server/android.ts")).reportWorkToAndroid();
 	}
 }

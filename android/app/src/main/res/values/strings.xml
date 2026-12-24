@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="starting">Starting…</string>
+	<string name="first_start">Setting up for the first time… %1$d files</string>
+	<string name="reopen">Close and reopen the app to try again.</string>
+	<string name="working">Working on your lesson</string>
+	<string name="work_channel">Work in progress</string>
+	<string name="saved">Saved</string>
+	<string name="not_saved">The file could not be saved.</string>
+	<string name="no_app">No app on this tablet can do that.</string>
+</resources>

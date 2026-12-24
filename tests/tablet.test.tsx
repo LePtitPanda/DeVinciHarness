@@ -91,3 +91,43 @@ describe("attachments route", () => {
 		} finally { delete process.env.LH_ANDROID; }
 	});
 });
+
+describe("working notification", () => {
+	it("starts at once, ends once and only after the work stayed over", async () => {
+		const { watchWork } = await import("../src/server/android.ts");
+		const { emit } = await import("../src/core/events.ts");
+		let working = false;
+		const said: boolean[] = [];
+		const stop = watchWork(now => said.push(now), () => working, 20);
+		try {
+			emit("activity-changed", {});
+			assert.deepEqual(said, []);
+			working = true; emit("turn-started", { chatId: "a" }); emit("activity-changed", {});
+			assert.deepEqual(said, [true]);
+			working = false; emit("turn-settled", { chatId: "a" });
+			working = true; // the next step begins before the pause is over
+			await new Promise(resolve => setTimeout(resolve, 50));
+			assert.deepEqual(said, [true]);
+			working = false;
+			await new Promise(resolve => setTimeout(resolve, 50));
+			assert.deepEqual(said, [true, false]);
+		} finally { stop(); }
+	});
+});
+
+describe("downloads route", () => {
+	it("gives back the file just left there, by its name, on Android only", async () => {
+		const { GET, POST } = await import("../app/api/downloads/route.ts");
+		const send = () => POST(new Request("http://127.0.0.1/api/downloads?name=th%C3%A8me.json", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
+		assert.equal((await send()).status, 404);
+		process.env.LH_ANDROID = "1";
+		try {
+			const { url } = await (await send()).json() as { url: string };
+			const reply = GET(new Request(`http://127.0.0.1${url}`));
+			assert.equal(reply.headers.get("content-disposition"), "attachment; filename*=UTF-8''th%C3%A8me.json");
+			assert.equal(await reply.text(), "{}");
+			await send();
+			assert.equal(GET(new Request(`http://127.0.0.1${url}`)).status, 404);
+		} finally { delete process.env.LH_ANDROID; }
+	});
+});
