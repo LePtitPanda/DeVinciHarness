@@ -10,4 +10,9 @@
 	<string name="no_app">No app on this tablet can do that.</string>
 	<string name="close">Close</string>
 	<string name="sign_in_closed">The sign-in window was closed.</string>
+	<string name="busy">Finish choosing the other file first.</string>
+	<string name="backup_newer">This backup was made by a newer version of the app. Update the app first.</string>
+	<string name="backup_unreadable">This file is not a backup of this app, or it is damaged. Nothing was changed.</string>
+	<string name="allow_installs">Allow this app to install updates, then press Update again.</string>
+	<string name="not_installed">The update could not be installed.</string>
 </resources>

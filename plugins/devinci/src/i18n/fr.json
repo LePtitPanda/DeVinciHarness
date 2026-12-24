@@ -792,5 +792,20 @@
  "From Pages": "Depuis Pages",
  "Copying…": "Copie…",
  "Review flashcards": "Réviser les flashcards",
- "Could not attach the file. Try again.": "Impossible de joindre le fichier. Réessaie."
+ "Could not attach the file. Try again.": "Impossible de joindre le fichier. Réessaie.",
+ "Backup": "Sauvegarde",
+ "Back up": "Sauvegarder",
+ "Restore": "Restaurer",
+ "Choose a backup": "Choisir une sauvegarde",
+ "Update": "Mettre à jour",
+ "You have the newest version.": "Tu as la dernière version.",
+ "Opening the installer…": "Ouverture de l’installation…",
+ "Updates come from this app’s GitHub page. Android asks before it installs one.": "Les mises à jour viennent de la page GitHub de l’application. Android demande avant d’en installer une.",
+ "The update could not be downloaded or installed. Try again later.": "La mise à jour n’a pas pu être téléchargée ou installée. Réessaie plus tard.",
+ "Couldn’t reach the app. Close it and open it again.": "L’application ne répond pas. Ferme-la puis rouvre-la.",
+ "Lessons, pages, flashcards and settings in one file. Keys, sign-ins and community plugins are left out.": "Cours, pages, flashcards et réglages dans un seul fichier. Les clés, les connexions et les plugins de la communauté n’y sont pas.",
+ "Everything on this tablet is replaced by what is in the backup: lessons, pages, flashcards and settings. Keys and sign-ins stay.": "Tout ce qui est sur cette tablette est remplacé par le contenu de la sauvegarde : cours, pages, flashcards et réglages. Les clés et les connexions restent.",
+ "Backup saved.": "Sauvegarde enregistrée.",
+ "Restoring. The app restarts…": "Restauration. L’application redémarre…",
+ "Runs on your computer. It will come to the tablet with the PC connection.": "Fonctionne sur ton ordinateur. Il arrivera sur la tablette avec la connexion au PC."
 }

@@ -2,6 +2,11 @@ plugins {
 	id "com.android.application"
 }
 
+// One version for the computer and the tablet; 0.6.5 becomes 6005, which only ever grows.
+def appVersion = new groovy.json.JsonSlurper().parse(new File(rootDir, "../package.json")).version
+def parts = appVersion.tokenize(".")*.toInteger()
+// Set by .github/workflows/android.yml; see android/README.md.
+def signingKey = System.getenv("ANDROID_KEY_FILE")
 def staged = layout.buildDirectory.dir("staged").get().asFile
 
 android {
@@ -12,11 +17,23 @@ android {
 		applicationId "com.learnharness.devinciharness"
 		minSdk 34
 		targetSdk 36
-		versionCode 1
-		versionName "0.1.0"
+		versionCode parts[0] * 1000000 + parts[1] * 1000 + parts[2]
+		versionName appVersion
 		ndk { abiFilters "arm64-v8a" }
 	}
+	if (signingKey) {
+		signingConfigs {
+			release {
+				storeFile new File(signingKey)
+				storeType "pkcs12"
+				storePassword System.getenv("ANDROID_KEY_PASSWORD")
+				keyAlias "app"
+				keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+			}
+		}
+	}
 	buildTypes {
+		release { if (signingKey) signingConfig signingConfigs.release }
 		// Installs beside the eventual real app and never shares its data.
 		debug { applicationIdSuffix ".test" }
 	}

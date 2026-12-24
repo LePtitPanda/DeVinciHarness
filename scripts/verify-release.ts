@@ -316,7 +316,8 @@ export function verifyAssets(release: ReleaseRecord, expected: ExpectedAssets): 
 		// Checked for EVERY entry, duplicates included — fail closed.
 		if (asset.state !== "uploaded") errors.push(`${asset.name}: state is "${asset.state}", not "uploaded"`);
 		if (!(asset.size > 0)) errors.push(`${asset.name}: zero-size asset (size=${asset.size})`);
-		if (!expected.files.includes(asset.name)) {
+		// The Android app is optional here: its own workflow adds and checks it.
+		if (!expected.files.includes(asset.name) && !/^DeVinciHarness-[\d.]+-android\.apk$/.test(asset.name)) {
 			errors.push(`${asset.name}: unexpected asset — not in the expected set (stale name from an older run?)`);
 		}
 	}

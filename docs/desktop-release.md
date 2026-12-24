@@ -1,5 +1,7 @@
 # Desktop builds and releases
 
+The Android app has its own build and workflow: see [android/README.md](../android/README.md).
+
 This is a maintainer reference. For installation and normal use, start with [Getting started](getting-started.md).
 
 ## Platforms and prerequisites

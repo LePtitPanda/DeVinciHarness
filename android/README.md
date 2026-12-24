@@ -18,7 +18,23 @@ cd android && gradle assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 
 The debug build installs as `com.learnharness.devinciharness.test` with two icons:
 the app, and **DVH Check**, which runs `selftest.mjs` on the device and shows a
-report to share. It contacts no AI provider.
+report to share. It contacts no AI provider. It cannot update itself.
+
+## Release
+
+Once: `node scripts/create-android-key.mjs` makes the signing key, stores it in the
+repository's secrets and keeps a copy in your home folder. Android refuses updates
+signed with any other key, so that copy matters.
+
+Each version: raise `version` in `package.json`, then run **Actions → Android app**.
+It puts `DeVinciHarness-<version>-android.apk` on that version's draft release, and
+never publishes. If it had to make the draft, that draft is marked *pre-release*:
+published like that, tablets see it and computers do not. When you add the computer
+installers to the same release, untick *pre-release* before publishing.
+
+The tablet's Settings → General → Check for updates reads this repository's public
+releases (`src/server/android-app.ts`), compares the checksum GitHub gives, and hands
+the file to Android, which asks the user.
 
 ## How it fits together
 
@@ -42,6 +58,8 @@ report to share. It contacts no AI provider.
   `src/server/android.ts` says something runs, never otherwise.
 - Files, photos, dictation and saving go through `MainActivity`. The WebView can
   only save what the server sends, so pages use `app/api/downloads` for their own files.
+- Backup and restore (`Backup.java`) are one zip of the server's data folder. A restore
+  is unpacked beside it and put in place while the server is stopped.
 - Back first asks the page (`window.lhBack`) to close its top menu or panel.
 
 ## Known limits

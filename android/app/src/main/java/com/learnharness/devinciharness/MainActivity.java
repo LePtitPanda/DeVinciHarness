@@ -6,11 +6,13 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -29,10 +31,12 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -43,7 +47,8 @@ import org.json.JSONObject;
 /** Shows the app's own local pages; every other link opens in the browser. */
 public class MainActivity extends Activity implements Server.Listener {
 	private static final Set<String> EXTERNAL = Set.of("http", "https", "mailto");
-	private static final int PICK = 1, SAVE = 2, MICROPHONE = 3, NOTIFICATIONS = 4;
+	private static final int PICK = 1, SAVE = 2, MICROPHONE = 3, NOTIFICATIONS = 4, BACKUP = 5, RESTORE = 6, ALLOW_INSTALLS = 7;
+	private static final String TAG = "DeVinciHarness";
 	private Server server;
 	private FrameLayout root;
 	private TextView status;
@@ -53,6 +58,7 @@ public class MainActivity extends Activity implements Server.Listener {
 	private String saving;
 	private PermissionRequest listening;
 	private SignIn signIn;
+	private Server.Reply pending;
 
 	@Override protected void onCreate(Bundle state) {
 		super.onCreate(state);
@@ -87,8 +93,14 @@ public class MainActivity extends Activity implements Server.Listener {
 
 	@Override public void onProgress(String message) { status.setText(message); }
 
-	@Override public void onFailed(String message) {
+	@Override public void onServerRestart() {
 		if (web != null) { root.removeView(web); web.destroy(); web = null; }
+		status.setText(R.string.starting);
+		status.setVisibility(View.VISIBLE);
+	}
+
+	@Override public void onFailed(String message) {
+		onServerRestart();
 		status.setText(message + "\n\n" + getString(R.string.reopen));
 		status.setVisibility(View.VISIBLE);
 	}
@@ -175,7 +187,89 @@ public class MainActivity extends Activity implements Server.Listener {
 				signIn.show();
 				return true;
 			}
+			case "backup" -> {
+				if (!claim(reply)) return true;
+				String name = "DeVinciHarness " + LocalDate.now() + ".zip";
+				if (!open(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, name), BACKUP)) answer(null, null);
+				return true;
+			}
+			case "restore" -> {
+				if (!claim(reply)) return true;
+				if (!open(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip"), RESTORE)) answer(null, null);
+				return true;
+			}
+			case "install" -> {
+				if (!getPackageManager().canRequestPackageInstalls()) {
+					say(R.string.allow_installs);
+					open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())), ALLOW_INSTALLS);
+					reply.send(false, null);
+					return true;
+				}
+				new Thread(() -> {
+					try { Installer.install(this, new File(args.optString("path"))); reply.send(true, null); }
+					catch (IOException | RuntimeException failed) { Log.e(TAG, "could not install", failed); reply.send(null, getString(R.string.not_installed)); }
+				}, "install").start();
+				return true;
+			}
 			default -> { return false; }
+		}
+	}
+
+	/** Backing up and restoring wait for a file to be chosen: one at a time. */
+	private boolean claim(Server.Reply reply) {
+		if (pending != null) { reply.send(null, getString(R.string.busy)); return false; }
+		pending = reply;
+		return true;
+	}
+
+	private void answer(Object value, String error) {
+		Server.Reply reply = pending;
+		pending = null;
+		if (reply != null) reply.send(value, error);
+	}
+
+	private void backUp(Uri target) {
+		new Thread(() -> {
+			String error = null;
+			try { Backup.write(server.data(), version(), getContentResolver().openOutputStream(target, "wt")); }
+			catch (IOException | RuntimeException failed) { Log.e(TAG, "could not back up", failed); error = getString(R.string.not_saved); }
+			String result = error;
+			runOnUiThread(() -> answer(result == null ? true : null, result));
+		}, "backup").start();
+	}
+
+	private void restore(Uri source) {
+		new Thread(() -> {
+			File unpacked = new File(getFilesDir(), "data-unpacking");
+			String error = null;
+			try {
+				Server.delete(unpacked);
+				Server.delete(new File(getFilesDir(), "data-restored"));
+				Backup.read(getContentResolver().openInputStream(source), version(), unpacked);
+			} catch (IOException | RuntimeException failed) {
+				Log.e(TAG, "could not restore", failed);
+				Server.delete(unpacked);
+				error = getString(failed instanceof Backup.Refused refused && refused.newer ? R.string.backup_newer : R.string.backup_unreadable);
+			}
+			String result = error;
+			runOnUiThread(() -> { answer(result == null ? true : null, result); if (result == null) server.restore(unpacked); });
+		}, "restore").start();
+	}
+
+	private int version() {
+		try { return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); }
+		catch (PackageManager.NameNotFoundException impossible) { throw new IllegalStateException(impossible); }
+	}
+
+	/** Android's answer about an update: first a question for the user, then only failures (success ends this app). */
+	@Override protected void onNewIntent(Intent intent) {
+		super.onNewIntent(intent);
+		if (!Installer.RESULT.equals(intent.getAction())) return;
+		int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+		if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) startActivity(intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class));
+		else if (status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_FAILURE_ABORTED) {
+			Log.e(TAG, "update refused: " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+			say(R.string.not_installed);
 		}
 	}
 
@@ -222,6 +316,11 @@ public class MainActivity extends Activity implements Server.Listener {
 	@Override protected void onActivityResult(int code, int result, Intent data) {
 		if (code == SAVE) {
 			if (result == RESULT_OK && data != null && data.getData() != null) save(saving, data.getData());
+			return;
+		}
+		if (code == BACKUP || code == RESTORE) {
+			Uri chosen = result == RESULT_OK && data != null ? data.getData() : null;
+			if (chosen == null) answer(null, null); else if (code == BACKUP) backUp(chosen); else restore(chosen);
 			return;
 		}
 		if (code != PICK || picking == null) return;

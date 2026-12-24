@@ -46,6 +46,8 @@ final class Server {
 		void onFailed(String message);
 		/** The AI started answering, or an import started. */
 		default void onWorking() {}
+		/** The server stops and starts again: the pages it showed are gone. */
+		default void onServerRestart() {}
 		/** Does what the server asks for (android/server.mjs) and answers; false when this screen cannot. */
 		default boolean onCall(String op, JSONObject args, Reply reply) { return false; }
 	}
@@ -62,6 +64,7 @@ final class Server {
 	private volatile Process process;
 	private volatile int port;
 	private volatile boolean ready;
+	private volatile boolean restarting;
 
 	Server(Context context) { this.context = context; }
 
@@ -82,6 +85,7 @@ final class Server {
 	private void run() {
 		try {
 			File root = unpack();
+			putRestoredInPlace();
 			port = freePort();
 			progress(context.getString(R.string.starting));
 			process = node(root, "android.mjs").redirectErrorStream(true).start();
@@ -97,15 +101,47 @@ final class Server {
 				starting = false;
 				for (Listener listener : new ArrayList<>(listeners)) listener.onReady();
 			});
+			delete(before()); // the restored data opened fine
 			int code = current.waitFor();
 			ready = false;
 			working(false);
+			if (restarting) {
+				restarting = false;
+				run();
+				return;
+			}
 			fail("The app's server stopped (code " + code + ").");
 		} catch (Exception error) {
 			Log.e(TAG, "server failed", error);
 			if (process != null) process.destroyForcibly();
 			fail(error.getMessage() == null ? error.toString() : error.getMessage());
 		}
+	}
+
+	private File before() { return new File(context.getFilesDir(), "data-before-restore"); }
+	File data() { return new File(context.getFilesDir(), "data"); }
+
+	/** Main thread. Replaces the data with this folder once the server has stopped using it. */
+	void restore(File unpacked) {
+		if (!unpacked.renameTo(new File(context.getFilesDir(), "data-restored"))) throw new IllegalStateException("Could not prepare the backup.");
+		starting = true;
+		ready = false;
+		restarting = true;
+		for (Listener listener : new ArrayList<>(listeners)) listener.onServerRestart();
+		process.destroy();
+	}
+
+	/** Also at the next start, should the app be closed halfway: data-restored is only ever a complete one. */
+	private void putRestoredInPlace() throws IOException {
+		File data = data(), before = before(), restored = new File(context.getFilesDir(), "data-restored");
+		if (!restored.exists()) return;
+		if (data.exists()) {
+			delete(before);
+			if (!data.renameTo(before)) throw new IOException("Could not replace the data.");
+		}
+		if (!restored.renameTo(data)) { before.renameTo(data); throw new IOException("Could not replace the data."); }
+		// Added plugins are not part of a backup, so the ones here stay.
+		new File(before, "plugins").renameTo(new File(data, "plugins"));
 	}
 
 	private void progress(String message) {
@@ -185,7 +221,7 @@ final class Server {
 	}
 
 	/** Never follows links. */
-	private static void delete(File file) {
+	static void delete(File file) {
 		if (!Files.isSymbolicLink(file.toPath())) {
 			File[] children = file.listFiles();
 			if (children != null) for (File child : children) delete(child);

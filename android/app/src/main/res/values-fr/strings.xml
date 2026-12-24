@@ -10,4 +10,9 @@
 	<string name="no_app">Aucune application de cette tablette ne peut faire ça.</string>
 	<string name="close">Fermer</string>
 	<string name="sign_in_closed">La fenêtre de connexion a été fermée.</string>
+	<string name="busy">Termine d\'abord le choix de l\'autre fichier.</string>
+	<string name="backup_newer">Cette sauvegarde vient d\'une version plus récente. Mets d\'abord l\'application à jour.</string>
+	<string name="backup_unreadable">Ce fichier n\'est pas une sauvegarde de cette application, ou il est abîmé. Rien n\'a été changé.</string>
+	<string name="allow_installs">Autorise cette application à installer des mises à jour, puis appuie encore sur Mettre à jour.</string>
+	<string name="not_installed">La mise à jour n\'a pas pu être installée.</string>
 </resources>
