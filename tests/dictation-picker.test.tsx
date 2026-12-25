@@ -6,6 +6,8 @@ import { setDictationActive } from "../components/dictation-state.ts";
 import { notifySettingsSaved } from "../components/settings-signal.ts";
 import { AUTH_KEYS, DICTATION_LANGUAGES, type AuthKeyStatus, type ModelCatalogEntry, type UserSettings } from "../src/core/index.ts";
 import { ModelMenuList } from "../components/settings/model-menu.tsx";
+import { MenuShell } from "../components/menu-shell.tsx";
+import { TabletProvider } from "../components/tablet.tsx";
 import { InteractionLayersProvider, useInteractionLayers, type InteractionLayersController } from "../components/interaction-layers.tsx";
 let interactionController: InteractionLayersController | undefined;
 function InteractionFixture({ children }: { children: React.ReactNode }) { interactionController = useInteractionLayers(); return children; }
@@ -292,6 +294,15 @@ test("the shared model menu preserves ranking, provider identity, keyboard clamp
 	await key(modelInput, "Enter");
 	assert.equal(picked.length, 4);
 	assert.match(document.body.textContent!, /No models match/);
+});
+
+test("on the tablet the model menu opens without focusing its search, so the keyboard stays closed", async () => {
+	const f = await fixture();
+	const menu = (tablet: boolean) => <TabletProvider key={String(tablet)} value={tablet}><button data-testid="anchor" /><MenuShell anchorTestid="anchor" testid="model-menu" preferredSide="up" menuClass=""><ModelMenuList models={[]} effectiveId={undefined} onPick={() => {}} /></MenuShell></TabletProvider>;
+	await f.render(menu(true));
+	assert.equal(document.activeElement?.getAttribute("data-testid"), "model-menu");
+	await f.render(menu(false));
+	assert.equal(document.activeElement?.getAttribute("data-testid"), "model-search", "the desktop still types straight away");
 });
 
 test("clearing each search restores the complete catalog order with Multilingual first", async () => {

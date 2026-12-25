@@ -179,7 +179,7 @@ export function MenuShell({
 		focusedOnceRef.current = true;
 		const el = menuRef.current;
 		if (!el) return;
-		const input = el.querySelector<HTMLElement>("input, textarea");
+		const input = el.querySelector<HTMLElement>("input:not([data-no-autofocus]), textarea");
 		(input ?? el).focus();
 	}, [placed, layer.isTop]);
 

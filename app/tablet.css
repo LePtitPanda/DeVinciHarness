@@ -55,6 +55,15 @@ html[data-lh-tablet] {
 	.lh-attach { order: -1; }
 	.lh-home-dock { display: flex; flex-direction: column; }
 	.lh-home-dock > [data-testid="stats-bar"] { order: -1; padding-bottom: 0.625rem; }
+	/* The keyboard in landscape leaves room for the title and the composer only. */
+	@media (max-height: 420px) {
+		[data-testid="tablet-home"] {
+			& > header { position: absolute; right: 0; }
+			& > div { padding-bottom: 9rem; }
+			& h1 { margin-block: auto; font-size: 1.75rem; }
+			& h1 + div { display: none; }
+		}
+	}
 	[data-testid="model-control"] button { border-radius: 12px; padding-inline: 0.875rem; box-shadow: none; }
 	[data-testid="plugin-top-bar-actions"] button { min-height: 48px; border: 1px solid var(--border); border-radius: 12px; padding-inline: 0.875rem; color: var(--foreground); }
 	@media (orientation: portrait) {

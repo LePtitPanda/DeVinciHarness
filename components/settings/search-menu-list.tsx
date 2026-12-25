@@ -9,7 +9,7 @@ import { fuzzyScore } from "@/src/core";
 export function SearchMenuList<T>({
 	items, itemKey, searchTerms, compare, prioritize, isSelected, onPick, renderItem,
 	searchTestid, listTestid, optionTestid, placeholder, ariaLabel, loading, empty,
-	disabled = false,
+	disabled = false, focusSearch = true,
 }: {
 	items: readonly T[] | undefined;
 	itemKey: (item: T) => string;
@@ -30,13 +30,15 @@ export function SearchMenuList<T>({
 	loading?: string;
 	empty: string;
 	disabled?: boolean;
+	/** False leaves the field alone on opening, so a touch keyboard stays closed. */
+	focusSearch?: boolean;
 }) {
 	const [query, setQuery] = useState("");
 	const [menuIdx, setMenuIdx] = useState<number | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const listRef = useRef<HTMLUListElement>(null);
 
-	useEffect(() => { searchRef.current?.focus(); }, []);
+	useEffect(() => { if (focusSearch) searchRef.current?.focus(); }, []);
 	useEffect(() => {
 		if (menuIdx === null) return;
 		listRef.current?.querySelector(`[data-idx="${menuIdx}"]`)?.scrollIntoView({ block: "nearest" });
@@ -58,6 +60,7 @@ export function SearchMenuList<T>({
 			type="text"
 			ref={searchRef}
 			data-testid={searchTestid}
+			data-no-autofocus={focusSearch ? undefined : ""}
 			aria-label={ariaLabel}
 			value={query}
 			disabled={disabled}
