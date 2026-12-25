@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { cleanShape, ellipse, encodePage, erases, EXPORT_LIMIT, exportTiles, mostlyInside, newId, parsePage, splitAnswer, type Page, type Point, type Stroke } from "../src/model.ts";
+import { cleanShape, cut, DEFAULT_TOOLS, distance, ellipse, encodePage, EXPORT_LIMIT, exportTiles, mostlyInside, newId, parsePage, parseTools, splitAnswer, type Page, type Point, type Stroke } from "../src/model.ts";
 const stroke = (...points: Point[]): Stroke => ({ tool: "pen", color: "ink", width: 3, points });
 const page = (strokes: Stroke[], answer: Page["answer"] = null): Page => ({ id: newId(), paper: "grid", strokes, answer });
 const wobble = (points: (readonly [number, number])[]): Point[] => points.map(([x, y], i) => [x + Math.sin(i * 3), y + Math.cos(i * 5), .5]);
@@ -23,9 +23,30 @@ it("a loop takes strokes that are mostly in it, by length", () => {
   const loop = ellipse(0, 0, 50, 50);
   assert.ok(mostlyInside(stroke([-40, 0, .5], [40, 0, .5]), loop)); assert.ok(!mostlyInside(stroke([0, 0, .5], [300, 0, .5]), loop)); assert.ok(mostlyInside(stroke([1, 1, .5]), loop));
 });
-it("the eraser catches strokes between two fast pointer positions", () => {
-  const vertical = stroke([50, -50, .5], [50, 50, .5]);
-  assert.ok(erases(vertical, [0, 0, .5], [100, 0, .5], 5)); assert.ok(!erases(vertical, [0, 90, .5], [100, 90, .5], 5));
+it("the eraser removes only what it passes over, even between two fast pointer positions", () => {
+  const vertical = stroke([50, -50, .2], [50, 50, .8]), ends = (pieces: Stroke[]) => pieces.map(s => s.points.map(p => Math.round(p[1] * 10) / 10));
+  // Radius 5 plus half of the 3 wide ink.
+  assert.deepEqual(ends(cut(vertical, [0, 0, .5], [100, 0, .5], 5)), [[-50, -6.5], [6.5, 50]]);
+  assert.deepEqual(ends(cut(vertical, [50, 0, .5], [50, 0, .5], 5)), [[-50, -6.5], [6.5, 50]]);
+  assert.deepEqual(ends(cut(vertical, [50, 40, .5], [50, 70, .5], 5)), [[-50, 33.5]]);
+  assert.ok(Math.abs(cut(vertical, [50, 0, .5], [50, 0, .5], 5)[0]!.points[1]![2] - .461) < .001);
+  assert.equal(cut(vertical, [0, 90, .5], [100, 90, .5], 5)[0], vertical); assert.equal(cut(vertical, [40, 0, .5], [40, 0, .5], 5)[0], vertical);
+  assert.deepEqual(cut(vertical, [50, -60, .5], [50, 60, .5], 5), []); assert.deepEqual(cut(stroke([1, 1, .5]), [0, 0, .5], [0, 0, .5], 5), []);
+});
+it("cutting agrees with measuring every spot of a scribble", () => {
+  const scribble = stroke(...Array.from({ length: 80 }, (_, i): Point => [i * 3, 40 * Math.sin(i / 3), .5]));
+  for (let k = 0; k < 40; k++) {
+    const from: Point = [k * 6, 50 * Math.cos(k), .5], to: Point = [k * 6 + 30 * Math.sin(k * 2), 30 * Math.sin(k), .5], left = cut(scribble, from, to, 8);
+    const near = (x: number, y: number) => distance([x, y], from, to), on = (x: number, y: number) => left.some(s => s.points.some((p, i) => i > 0 && distance([x, y], s.points[i - 1]!, p) < .01));
+    for (let i = 1; i < 80; i++) for (const t of [.1, .5, .9]) {
+      const a = scribble.points[i - 1]!, b = scribble.points[i]!, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+      if (Math.abs(near(x, y) - 9.5) > 1.1) assert.equal(on(x, y), near(x, y) > 9.5, `${k} ${i} ${t}`);
+    }
+  }
+});
+it("tools saved before the eraser had a size still load", () => {
+  const { eraser, ...old } = DEFAULT_TOOLS;
+  assert.equal(parseTools(old).eraser, eraser); assert.equal(parseTools({ ...old, eraser: 54 }).eraser, 54); assert.throws(() => parseTools({ ...old, eraser: 0 }));
 });
 it("circled ink is the answer and the rest is thinking", () => {
   const a = stroke([0, 0, .5], [10, 0, .5]), b = stroke([500, 0, .5], [510, 0, .5]), c = stroke([0, 0, .5]), split = splitAnswer([page([a, b], ellipse(505, 0, 40, 40)), page([c]), page([])]);

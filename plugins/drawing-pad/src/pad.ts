@@ -1,13 +1,13 @@
 import type { PluginFrontendContext, PluginSessionControl } from "learnharness-plugin-api";
 import { button, element, escape, message } from "./dom.ts";
 import { ICONS } from "./icons.ts";
-import { axes, cleanShape, distance, ellipse, erases, mostlyInside, pageBox, PAPERS, strokeBox, unionBox, type Color, type Paper, type Point, type Spot, type Stroke } from "./model.ts";
+import { axes, cleanShape, cut, distance, ellipse, mostlyInside, pageBox, PAPERS, strokeBox, unionBox, type Color, type Paper, type Point, type Spot, type Stroke } from "./model.ts";
 import { colorVar, context, paintAnswer, paintPaper, paintStroke, paintStrokes, readPalette, trace, type Palette } from "./paint.ts";
 import { openSend } from "./send-sheet.ts";
 import type { Book, ToolStore } from "./store.ts";
 
 type Tool = "pen" | "hl" | "eraser" | "lasso" | "answer";
-type Popover = "pen" | "hl" | "shapes" | "paper" | "question";
+type Popover = "pen" | "hl" | "eraser" | "shapes" | "paper" | "question";
 export interface PadOptions {
   book: Book;
   tools: ToolStore;
@@ -28,7 +28,7 @@ interface Ruler { x: number; y: number; a: number }
 interface Gesture {
   kind: "pan" | "ink" | "erase" | "loop" | "move" | "scale" | "slide" | "spin";
   id: number; type: string; at: Point; last: Point; sx: number; sy: number; started: boolean;
-  stroke?: Stroke; points?: Point[]; side?: number; clean?: boolean; hold?: ReturnType<typeof setTimeout>;
+  stroke?: Stroke; points?: Point[]; /** Where the pen is heading: painted, never kept. */ ahead?: Point[]; side?: number; clean?: boolean; hold?: ReturnType<typeof setTimeout>;
   loop?: Point[]; forAnswer?: boolean;
   from?: readonly Stroke[]; picked?: Set<Stroke>; box?: { x: number; y: number; w: number; h: number }; answer?: readonly Spot[] | null;
   view?: { x: number; y: number }; ruler?: Ruler; end?: number;
@@ -36,7 +36,7 @@ interface Gesture {
 const RULER_LENGTH = 560, RULER_WIDTH = 62, MIN_ZOOM = .3, MAX_ZOOM = 5;
 const PEN_COLORS: Color[] = ["ink", "red", "blue", "green", "gold"], HL_COLORS: Color[] = ["hl", "red", "blue", "green"];
 const COLOR_NAMES: Record<Color, string> = { ink: "Black or white", red: "Red", blue: "Blue", green: "Green", gold: "Gold", hl: "Yellow" };
-const PEN_WIDTHS = [1.5, 3, 5, 8], HL_WIDTHS = [14, 24, 36];
+const PEN_WIDTHS = [1.5, 3, 5, 8], HL_WIDTHS = [14, 24, 36], ERASERS = [["Small", 14], ["Medium", 28], ["Large", 54]] as const;
 const dot = (color: Color, size: number) => `<i class="dp-dot" style="background:${colorVar(color)};width:${size}px;height:${size}px"></i>`;
 
 export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, options: PadOptions, signal: AbortSignal): Pad {
@@ -60,7 +60,7 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
       <div class="dp-float dp-pop" hidden></div>
       <div class="dp-float dp-tools" role="toolbar" aria-label="Drawing tools">
         ${[0, 1, 2].map(i => button(`pen:${i}`, `Pen ${i + 1}: tap again to change it`, "", "dp-icon dp-pen")).join("")}
-        ${button("hl", "Highlighter: tap again to change it", ICONS.highlighter)}${button("eraser", "Eraser", ICONS.eraser)}${button("lasso", "Lasso: select ink", ICONS.lasso)}${button("shapes", "Shapes and ruler", ICONS.shapes)}
+        ${button("hl", "Highlighter: tap again to change it", ICONS.highlighter)}${button("eraser", "Eraser: tap again to change its size", ICONS.eraser)}${button("lasso", "Lasso: select ink", ICONS.lasso)}${button("shapes", "Shapes and ruler", ICONS.shapes)}
         ${inkOnly ? "" : `<hr><button type="button" class="dp-answer" data-act="answer" title="Circle your final answer">${ICONS.answer}Answer</button>`}<hr>
         ${button("undo", "Undo", ICONS.undo)}${button("redo", "Redo", ICONS.redo)}${button("finger", "", "")}
       </div>
@@ -71,7 +71,8 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
   const act = (name: string) => root.querySelector<HTMLButtonElement>(`[data-act="${name}"]`);
   const base = $<HTMLCanvasElement>(".dp-base"), live = $<HTMLCanvasElement>(".dp-live"), pop = $(".dp-pop"), full = $(".dp-full"), hint = $(".dp-hint"), selectionBar = $(".dp-selection");
   const scope = new AbortController(), off = AbortSignal.any([signal, scope.signal]);
-  const g = context(base), over = context(live);
+  // On the tablet, wet ink skips the page's compositor to stay close to the pen.
+  const g = context(base), over = context(live, { desynchronized: document.documentElement.hasAttribute("data-lh-tablet") });
   let tool: Tool = "pen", pen = 0, open: Popover | null = null, selection: Set<Stroke> | null = null, ruler: Ruler | null = null, gesture: Gesture | null = null;
   let palette: Palette = readPalette(root), W = 0, H = 0, raf = 0, baseDirty = true, disposed = false, lastPen = 0, sheet: { dispose(): void } | undefined;
   const touches = new Map<number, { x: number; y: number }>();
@@ -103,7 +104,7 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
     }
     over.setTransform(1, 0, 0, 1, 0, 0); over.clearRect(0, 0, live.width, live.height);
     over.setTransform(density * v.z, 0, 0, density * v.z, density * v.x, density * v.y);
-    if (gesture?.stroke) paintStroke(over, gesture.stroke, palette);
+    if (gesture?.stroke) paintStroke(over, gesture.ahead?.length ? { ...gesture.stroke, points: [...gesture.stroke.points, ...gesture.ahead] } : gesture.stroke, palette);
     if (gesture?.loop) {
       trace(over, gesture.loop); over.strokeStyle = gesture.forAnswer ? palette.gold : palette.dim; over.lineWidth = 2 / v.z;
       over.setLineDash([7 / v.z, 5 / v.z]); over.stroke(); over.setLineDash([]);
@@ -112,6 +113,10 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
     if (box) {
       over.strokeStyle = over.fillStyle = palette.gold; over.lineWidth = 1.5 / v.z; over.setLineDash([6 / v.z, 4 / v.z]); over.strokeRect(box.x, box.y, box.w, box.h); over.setLineDash([]);
       over.beginPath(); over.arc(box.x + box.w, box.y + box.h, 8 / v.z, 0, 7); over.fill();
+    }
+    if (gesture?.kind === "erase") {
+      over.beginPath(); over.arc(gesture.last[0], gesture.last[1], tools.value.eraser / 2 / v.z, 0, 7); over.fillStyle = over.strokeStyle = palette.dim; over.lineWidth = 1.5 / v.z;
+      over.globalAlpha = .2; over.fill(); over.globalAlpha = 1; over.stroke();
     }
     if (ruler) paintRuler(ruler, v.z);
     placeSelectionBar(box);
@@ -179,6 +184,8 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
       const item = kind === "pen" ? tools.value.pens[pen]! : tools.value.highlighter;
       pop.innerHTML = `<h3>Colour</h3><div class="dp-row">${(kind === "pen" ? PEN_COLORS : HL_COLORS).map(c => `<button type="button" class="dp-swatch" data-act="color:${c}" aria-label="${COLOR_NAMES[c]}" aria-pressed="${item.color === c}">${dot(c, 24)}</button>`).join("")}</div>
         <h3>Thickness</h3><div class="dp-row">${(kind === "pen" ? PEN_WIDTHS : HL_WIDTHS).map((w, i) => `<button type="button" class="dp-swatch" data-act="width:${w}" aria-label="Thickness ${i + 1}" aria-pressed="${item.width === w}"><i style="width:26px;height:${kind === "pen" ? w * 1.4 : w * .6}px;border-radius:9px;background:${colorVar(item.color)}"></i></button>`).join("")}</div>${kind === "pen" ? "<p>Saved as one of your three pens.</p>" : ""}`;
+    } else if (kind === "eraser") {
+      pop.innerHTML = `<h3>Eraser size</h3><div class="dp-row">${ERASERS.map(([name, size]) => `<button type="button" class="dp-swatch" data-act="size:${size}" aria-label="${name}" aria-pressed="${tools.value.eraser === size}">${dot("ink", size / 2)}</button>`).join("")}</div>`;
     } else if (kind === "shapes") {
       press("shapes", true);
       pop.innerHTML = `<button type="button" class="dp-item" data-act="ruler" aria-pressed="${!!ruler}">${ICONS.ruler}${ruler ? "Put the ruler away" : "Ruler"}</button><button type="button" class="dp-item" data-act="axes">${ICONS.axes}Insert graph axes</button><p>For lines, circles and boxes: draw one and hold still for half a second.</p>`;
@@ -263,7 +270,9 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
       case "send": send(); break;
       case "pen": if (tool === "pen" && pen === Number(value)) show("pen"); else { pen = Number(value); choose("pen"); } break;
       case "hl": if (tool === "hl") show("hl"); else choose("hl"); break;
-      case "eraser": case "lasso": choose(verb); break;
+      case "eraser": if (tool === "eraser") show("eraser"); else choose("eraser"); break;
+      case "size": tools.set({ eraser: Number(value) }); open = null; show("eraser"); break;
+      case "lasso": choose("lasso"); break;
       case "answer": choose(tool === "answer" ? "pen" : "answer"); break;
       case "shapes": show("shapes"); break;
       case "paper": if (value) { book.setPaper(value as Paper); shut(); refresh(); } else show("paper"); break;
@@ -315,14 +324,15 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
     current.hold = setTimeout(() => {
       if (gesture !== current || current.side || !current.points) return;
       const points = cleanShape(current.points);
-      if (points) { current.points = points; current.stroke = { ...current.stroke!, points }; current.clean = true; navigator.vibrate?.(12); invalidate(false); }
+      current.ahead = undefined; invalidate(false);
+      if (points) { current.points = points; current.stroke = { ...current.stroke!, points }; current.clean = true; navigator.vibrate?.(12); }
     }, 480);
   }
   function erase(current: Gesture, to: Point) {
-    const page = book.sheet.page, radius = 11 / view().z, strokes = page.strokes.filter(s => !erases(s, current.last, to, radius));
+    const page = book.sheet.page, radius = tools.value.eraser / 2 / view().z, strokes = page.strokes.flatMap(s => cut(s, current.last, to, radius));
     const loop = page.answer, hitLoop = !!loop && loop.some((p, i) => distance(p, current.last, to) < radius || distance(to, loop[Math.max(0, i - 1)]!, p) < radius);
-    current.last = to;
-    if (strokes.length === page.strokes.length && !hitLoop) return;
+    current.last = to; invalidate(false);
+    if (strokes.length === page.strokes.length && strokes.every((s, i) => s === page.strokes[i]) && !hitLoop) return;
     if (!current.started) { book.begin(); current.started = true; }
     book.apply({ strokes, ...(hitLoop ? { answer: null } : {}) }); invalidate();
   }
@@ -363,7 +373,7 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
       if (Math.abs(x) < RULER_LENGTH / 2 && Math.abs(y) < RULER_WIDTH / 2) { gesture = { ...start, kind: Math.abs(x) > RULER_LENGTH / 2 - 44 ? "spin" : "slide", ruler: { ...ruler }, end: Math.sign(x) }; return; }
       if (Math.abs(x) < RULER_LENGTH / 2 && Math.abs(y) - RULER_WIDTH / 2 < 26) side = Math.sign(y);
     }
-    const using: Tool = event.buttons & 32 ? "eraser" : tool; // 32: the pen's own eraser end or button
+    const using: Tool = event.buttons & 34 ? "eraser" : tool; // 32: the pen's eraser end; 2: the button on its side
     if (using === "pen" || using === "hl") {
       const item = using === "pen" ? tools.value.pens[pen]! : tools.value.highlighter, points = [side ? alongRuler(at, side) : at];
       selection = null; gesture = { ...start, kind: "ink", side, points, stroke: { tool: using, color: item.color, width: item.width, points } }; waitForHold(gesture);
@@ -401,6 +411,10 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
       for (const part of parts.length ? parts : [event]) {
         const p = current.side ? alongRuler(world(part), current.side) : world(part), last = points.at(-1)!;
         if (Math.hypot(p[0] - last[0], p[1] - last[1]) * view().z >= .6) points.push(p);
+      }
+      if (event.pointerType === "pen" && !current.side) {
+        const pressure = points.at(-1)![2];
+        current.ahead = event.getPredictedEvents?.().map(part => { const [x, y] = world(part); return [x, y, pressure]; });
       }
       if (Math.hypot(event.clientX - current.sx, event.clientY - current.sy) > 5) { current.sx = event.clientX; current.sy = event.clientY; waitForHold(current); }
       invalidate(false); return;

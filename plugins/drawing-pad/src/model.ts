@@ -39,12 +39,14 @@ export interface Doc {
 export interface Tools {
   readonly pens: readonly { readonly color: Color; readonly width: number }[];
   readonly highlighter: { readonly color: Color; readonly width: number };
+  /** Diameter of the eraser on screen. */
+  readonly eraser: number;
   /** Whether a finger draws. A detected pen turns this off once. */
   readonly finger: boolean;
   readonly penSeen: boolean;
 }
 export const DEFAULT_TOOLS: Tools = { pens: [{ color: "ink", width: 3 }, { color: "red", width: 3 }, { color: "blue", width: 5 }],
-  highlighter: { color: "hl", width: 24 }, finger: true, penSeen: false };
+  highlighter: { color: "hl", width: 24 }, eraser: 28, finger: true, penSeen: false };
 export const NO_PICK: Pick = { values: [], dontKnow: false, other: null };
 export const hasPick = (pick: Pick) => pick.values.length > 0 || pick.dontKnow || !!pick.other?.trim();
 export const occurrenceKey = (value: Occurrence) => JSON.stringify([value.messageId, value.contentIndex, value.toolCallId, value.toolName]);
@@ -105,14 +107,14 @@ export function parseDoc(value: unknown): Doc {
 }
 export function parseTools(value: unknown): Tools {
   const input = record(value, "tools");
+  const size = (value: unknown) => { const width = finite(value, "width"); return width > 0 && width <= 200 ? width : fail("width"); };
   const tool = (value: unknown) => {
-    const item = record(value, "tool"), width = finite(item.width, "width");
-    if (width <= 0 || width > 200) fail("width");
-    return { color: one(item.color, COLORS, "color"), width };
+    const item = record(value, "tool");
+    return { color: one(item.color, COLORS, "color"), width: size(item.width) };
   };
   const pens = list(input.pens, "pens").map(tool);
   if (pens.length !== 3) fail("pens");
-  return { pens, highlighter: tool(input.highlighter), finger: input.finger === true, penSeen: input.penSeen === true };
+  return { pens, highlighter: tool(input.highlighter), eraser: size(input.eraser ?? DEFAULT_TOOLS.eraser), finger: input.finger === true, penSeen: input.penSeen === true };
 }
 export function newId(): string { return crypto.randomUUID().replaceAll("-", ""); }
 
@@ -170,17 +172,49 @@ export function distance(p: Spot | Point, a: Spot | Point, b: Spot | Point): num
   const t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * u + (p[1] - a[1]) * v) / l)) : 0;
   return Math.hypot(p[0] - a[0] - t * u, p[1] - a[1] - t * v);
 }
-/** Whether an eraser moving from `from` to `to` touches the stroke. */
-export function erases(stroke: Stroke, from: Point, to: Point, radius: number): boolean {
-  const box = strokeBox(stroke), r = radius + stroke.width / 2;
-  if (Math.max(from[0], to[0]) < box.x - radius || Math.min(from[0], to[0]) > box.x + box.w + radius ||
-    Math.max(from[1], to[1]) < box.y - radius || Math.min(from[1], to[1]) > box.y + box.h + radius) return false;
-  const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / Math.max(1, radius)));
-  for (let k = 0; k <= steps; k++) {
-    const p: Spot = [from[0] + (to[0] - from[0]) * k / steps, from[1] + (to[1] - from[1]) * k / steps];
-    for (let i = 0; i < stroke.points.length; i++) if (distance(p, stroke.points[Math.max(0, i - 1)]!, stroke.points[i]!) < r) return true;
+/** The part of segment a–b, from 0 to 1, that a circle moving from `from` to `to` covers. */
+function covered(a: Point, b: Point, from: Point, to: Point, r: number): [number, number] | null {
+  const dx = b[0] - a[0], dy = b[1] - a[1], ux = to[0] - from[0], uy = to[1] - from[1], length = Math.hypot(ux, uy);
+  let start = Infinity, end = -Infinity;
+  const add = (s: number, e: number) => { s = Math.max(0, s); e = Math.min(1, e); if (s <= e) { start = Math.min(start, s); end = Math.max(end, e); } };
+  // The swept area is a circle at each end and a band between them. It is convex, so one stretch covers all three.
+  for (const c of [from, to]) {
+    const x = a[0] - c[0], y = a[1] - c[1], A = dx * dx + dy * dy, B = x * dx + y * dy, C = x * x + y * y - r * r, D = B * B - A * C;
+    if (!A) { if (C < 0) add(0, 1); } else if (D > 0) add((-B - Math.sqrt(D)) / A, (-B + Math.sqrt(D)) / A);
   }
-  return false;
+  if (length) {
+    const x = a[0] - from[0], y = a[1] - from[1];
+    let s = 0, e = 1;
+    for (const [at, step, low, high] of [[(x * ux + y * uy) / length, (dx * ux + dy * uy) / length, 0, length], [(y * ux - x * uy) / length, (dy * ux - dx * uy) / length, -r, r]] as const) {
+      if (!step) { if (at <= low || at >= high) e = -1; continue; }
+      const p = (low - at) / step, q = (high - at) / step;
+      s = Math.max(s, Math.min(p, q)); e = Math.min(e, Math.max(p, q));
+    }
+    add(s, e);
+  }
+  return start < end ? [start, end] : null;
+}
+/** What an eraser moving from `from` to `to` leaves of a stroke: the same stroke when it misses, otherwise the pieces around it. */
+export function cut(stroke: Stroke, from: Point, to: Point, radius: number): Stroke[] {
+  const box = strokeBox(stroke), r = radius + stroke.width / 2, p = stroke.points;
+  if (Math.max(from[0], to[0]) < box.x - radius || Math.min(from[0], to[0]) > box.x + box.w + radius ||
+    Math.max(from[1], to[1]) < box.y - radius || Math.min(from[1], to[1]) > box.y + box.h + radius) return [stroke];
+  if (p.length === 1) return distance(p[0]!, from, to) < r ? [] : [stroke];
+  const pieces: Point[][] = [];
+  let piece: Point[] = [], touched = false;
+  for (let i = 1; i < p.length; i++) {
+    const a = p[i - 1]!, b = p[i]!, hit = covered(a, b, from, to, r);
+    const at = (t: number): Point => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    if (!hit) { if (!piece.length) piece.push(a); piece.push(b); continue; }
+    touched = true;
+    if (hit[0] > 0) { if (!piece.length) piece.push(a); piece.push(at(hit[0])); }
+    if (piece.length) pieces.push(piece);
+    piece = hit[1] < 1 ? [at(hit[1]), b] : [];
+  }
+  if (!touched) return [stroke];
+  if (piece.length) pieces.push(piece);
+  // Crumbs under a pixel would stay behind as dots.
+  return pieces.filter(points => { const { w, h } = spotsBox(points); return w + h >= 1; }).map(points => ({ ...stroke, points }));
 }
 /** Turn a held freehand stroke into a clean line, circle/ellipse or box, or nothing. */
 export function cleanShape(points: readonly Point[]): Point[] | null {

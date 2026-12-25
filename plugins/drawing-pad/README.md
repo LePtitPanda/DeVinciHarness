@@ -12,11 +12,13 @@ so a Community fork needs its own ID and folder.
 - **Draw** in a lesson's top bar opens the page of the question that is waiting, or a free
   page when none is. The bar at the top opens the question. A hidden understanding check
   stays hidden until you open it there.
-- Three pens and a highlighter (tap again to change colour and thickness), eraser, lasso
+- Three pens and a highlighter (tap again to change colour and thickness), an eraser that
+  removes only the ink it touches (tap again to change its size), lasso
   (move, resize, recolour, copy, delete, mark as answer), ruler, graph axes, undo and redo.
   Hold still at the end of a stroke to turn it into a clean line, circle or box.
 - **Pen, finger, mouse.** Fingers draw until a pen is first used. From then on they move the
   page, and a palm landing with the pen leaves no mark. The hand button switches this.
+  Holding the button on the side of a pen erases.
   Two fingers, or Ctrl and the wheel, zoom. Right or middle drag moves the page.
 - Any number of pages per question, each blank, lined, grid or dotted.
 - Pages save by themselves. Editing one after sending marks it "Sent, then edited".
