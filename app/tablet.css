@@ -78,6 +78,9 @@ html[data-lh-tablet] {
 	[data-testid="confidence-slider"]::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: 10px; }
 	[data-testid="confidence-rail"] { left: 14px; right: 14px; }
 
+	/* A long model name must not push the lesson page wider than the screen. */
+	[data-tablet-slot="header"] [data-testid="stats-model"] > :first-child { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 	/* ── Microphone, wherever the current screen puts it ── */
 	[data-tablet-slot="mic"] {
 		[data-testid="dictation-toggle"] { border: 0; background: none; box-shadow: none; min-width: 48px; max-width: 14rem; }

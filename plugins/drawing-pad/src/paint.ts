@@ -14,8 +14,8 @@ export function readPalette(root: HTMLElement): Palette {
     })) as Palette;
   } finally { probe.remove(); }
 }
-export function context(canvas: HTMLCanvasElement, options?: CanvasRenderingContext2DSettings): CanvasRenderingContext2D {
-  const g = canvas.getContext("2d", options);
+export function context(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+  const g = canvas.getContext("2d");
   if (!g) throw new Error("Drawing is unavailable in this browser.");
   return g;
 }

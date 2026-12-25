@@ -71,8 +71,8 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
   const act = (name: string) => root.querySelector<HTMLButtonElement>(`[data-act="${name}"]`);
   const base = $<HTMLCanvasElement>(".dp-base"), live = $<HTMLCanvasElement>(".dp-live"), pop = $(".dp-pop"), full = $(".dp-full"), hint = $(".dp-hint"), selectionBar = $(".dp-selection");
   const scope = new AbortController(), off = AbortSignal.any([signal, scope.signal]);
-  // On the tablet, wet ink skips the page's compositor to stay close to the pen.
-  const g = context(base), over = context(live, { desynchronized: document.documentElement.hasAttribute("data-lh-tablet") });
+  // Never `desynchronized`: the tablet's WebView can stop showing such a canvas, so ink only appeared once the pen left.
+  const g = context(base), over = context(live);
   let tool: Tool = "pen", pen = 0, open: Popover | null = null, selection: Set<Stroke> | null = null, ruler: Ruler | null = null, gesture: Gesture | null = null;
   let palette: Palette = readPalette(root), W = 0, H = 0, raf = 0, baseDirty = true, disposed = false, lastPen = 0, sheet: { dispose(): void } | undefined;
   const touches = new Map<number, { x: number; y: number }>();
