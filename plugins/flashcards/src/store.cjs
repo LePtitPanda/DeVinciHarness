@@ -71,6 +71,7 @@ function openStore(directory) {
   };
   return {
     get: () => state,
+    changedAt() { try { return fs.statSync(file).mtimeMs; } catch { return 0; } },
     writeSource(id, markdown) { const file = sourceFile(id); fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); atomicWrite(file, markdown); },
     readSource(id) { return fs.readFileSync(sourceFile(id), 'utf8'); },
     removeSource(id) { try { fs.unlinkSync(sourceFile(id)); } catch (error) { if (error.code !== 'ENOENT') throw error; } },

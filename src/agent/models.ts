@@ -62,6 +62,10 @@ interface ProviderSource {
 }
 let providerSource: ProviderSource | undefined;
 
+let claudeStream = streamClaudeCode;
+/** On the tablet Claude Code runs on the paired PC; the server knows how to reach it. */
+export function configureClaudeStream(stream: typeof streamClaudeCode): void { claudeStream = stream; }
+
 /** Configuration IO is injected by the server; the agent never imports stores. */
 export function configureProviderSource(source: ProviderSource): void {
 	// Server module re-evaluation can replace the source while this collection
@@ -93,7 +97,7 @@ export function piModels() {
 				? { ...provider, ...lazyApi(() => import("@earendil-works/pi-ai/api/bedrock-converse-stream")) }
 				: provider.id === "nvidia" ? withLiveNvidia(provider) : provider);
 		}
-		collection.setProvider(createClaudeCodeProvider(streamClaudeCode));
+		collection.setProvider(createClaudeCodeProvider((...call) => claudeStream(...call)));
 		collection.setProvider(antigravityProvider());
 	}
 	providerSource?.sync(collection);

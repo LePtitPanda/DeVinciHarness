@@ -33,6 +33,7 @@ const { attachSubscriptionChild, subscriptionControl } = require("./subscription
 const { desktopAPIHeaders } = require("./desktop-api.cjs");
 const { openWebSubscriptionBrowser } = require("./web-subscription-browser.cjs");
 const { createDevinci } = require("./devinci.cjs"); // Fork: Moodle sign-in for the devinci plugin
+const { createTabletLink } = require("./tablet-link.cjs"); // Fork: the tablet's key and the icon near the clock
 const { randomBytes } = require("node:crypto");
 // Fork: main's own Node fetches (OAuth, token refresh, model lists) also trust the OS store; see NODE_USE_SYSTEM_CA below.
 try { const tls = require("node:tls"); tls.setDefaultCACertificates([...new Set([...tls.getCACertificates("default"), ...tls.getCACertificates("system")])]); } catch { /* older Node: bundled CAs only */ }
@@ -140,13 +141,7 @@ if (process.argv.includes("--browser-service")) {
 		app.quit();
 	} else {
 		app.on("second-instance", () => {
-			const win = BrowserWindow.getAllWindows()[0];
-			if (win) {
-				if (win.isMinimized()) win.restore();
-				// A window that never got ready-to-show stays hidden; focus alone leaves the app invisible.
-				win.show();
-				win.focus();
-			}
+			showApp();
 		});
 		main();
 	}
@@ -162,6 +157,7 @@ let devinciDetach = null;
 // Per-launch request capability, never OAuth tokens and never renderer state.
 let desktopAPISecret = null;
 let reopenWindow = null;
+let tabletLink = null;
 const trustedAppWindows = new Set();
 
 // A GUI shell must never die to a stray exception (EPIPE dialogs, a race
@@ -180,6 +176,16 @@ process.on("unhandledRejection", (reason) => {
 // A renderer or GPU crash otherwise leaves no trace in main.log (seen 2026-12: a silent restart).
 app.on("render-process-gone", (_event, _contents, details) => log(`renderer gone: ${details.reason} (exit ${details.exitCode})`));
 app.on("child-process-gone", (_event, details) => log(`${details.type} process gone: ${details.reason} (exit ${details.exitCode})`));
+
+/** Brings the window forward, or opens it again when only the icon near the clock is left. */
+function showApp() {
+	const win = BrowserWindow.getAllWindows()[0];
+	if (!win) { reopenWindow?.(); return; }
+	if (win.isMinimized()) win.restore();
+	// A window that never got ready-to-show stays hidden; focus alone leaves the app invisible.
+	win.show();
+	win.focus();
+}
 
 /** A free TCP port (listen(0) → the kernel assigns one). The close→spawn
  *  race is theoretical; localhost ports are rarely contended, and a failed
@@ -262,6 +268,7 @@ function startServer(port) {
 		subscriptionChild = attachSubscriptionChild(child, subscriptions);
 		devinci ??= createDevinci(app.getPath("userData"));
 		devinciDetach = devinci.attach(child);
+		tabletLink.attach(child);
 		const fwd = (buf) => buf.toString().trimEnd().split("\n").forEach((l) => l && log(`server: ${l}`));
 		child.stdout.on("data", fwd);
 		child.stderr.on("data", fwd);
@@ -715,7 +722,7 @@ async function main() {
 		chatgpt?.pause();
 		subscriptions?.pause();
 		// macOS convention: the app stays resident, reactivated from the Dock.
-		if (process.platform !== "darwin") app.quit();
+		if (process.platform !== "darwin" && !tabletLink?.resident()) app.quit();
 	});
 
 	// The child must not outlive us — cover every quit path.
@@ -766,6 +773,10 @@ async function main() {
 			},
 		});
 		await subscriptions.ready;
+		tabletLink = createTabletLink({
+			directory: app.getPath("userData"), electron: require("electron"),
+			icon: await app.getFileIcon(process.execPath), name: PRODUCT_NAME, open: showApp,
+		});
 		log(`starting server: ${serverEntry()}`);
 		log(`data dir: ${DATA_DIR()}${fs.existsSync(AUTH_FILE()) ? " · auth.json: present" : " · auth.json: ABSENT (no BYOK keys yet)"}`);
 		await startServer(new URL(url).port);

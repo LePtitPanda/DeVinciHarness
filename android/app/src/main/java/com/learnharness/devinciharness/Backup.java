@@ -29,7 +29,7 @@ final class Backup {
 	}
 
 	private static final String MARK = "devinciharness-backup.json";
-	private static final Set<String> LEFT_OUT = Set.of("plugins", "debug");
+	private static final Set<String> LEFT_OUT = Set.of("plugins", "debug", "sync-id");
 
 	static void write(File data, int appVersion, OutputStream target) throws IOException {
 		try (ZipOutputStream zip = new ZipOutputStream(target)) {

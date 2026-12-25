@@ -102,7 +102,7 @@ export function ClaudeCodeInstallationStatus() {
 
 	if (tablet) return <div className="space-y-2" data-testid="claude-code-installation">
 		<span className="font-prose text-(length:--lh-prose-size) text-foreground">Claude Code</span>
-		<p className="text-xs leading-relaxed text-muted-foreground">Runs on your computer. It will come to the tablet with the PC connection.</p>
+		<p className="text-xs leading-relaxed text-muted-foreground">Runs on your PC. Its models appear here once this tablet is paired in Settings → PC and Claude Code is on in the PC's own settings.</p>
 	</div>;
 	return <div className="space-y-2" data-testid="claude-code-installation">
 		<div className="flex items-center gap-3">

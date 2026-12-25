@@ -56,6 +56,8 @@ import { authStore } from "../store/auth.ts";
 import { isSubscriptionProvider, subscriptionConnected } from "../agent/subscription-connections.ts";
 import { customProviderAvailable, installCustomProviderSource } from "./custom-provider.ts";
 import { claudeCodeAvailable } from "./claude-code-config.ts";
+import { configureClaudeStream } from "../agent/models.ts";
+import { streamClaudeOnPc } from "./link-claude.ts";
 import { CLAUDE_CODE_PROVIDER } from "../agent/claude-code/constants.ts";
 import { isAntigravityAvailable } from "../agent/providers/antigravity.ts";
 import { CUSTOM_AUTH_BINDING } from "../core/custom-provider-auth.ts";
@@ -249,3 +251,4 @@ export function deleteKey(id: string): AuthKeyStatus {
 // imported by every route/handler path that touches keys).
 initAuthEnv();
 installCustomProviderSource();
+if (process.env.LH_ANDROID === "1") configureClaudeStream((...call) => streamClaudeOnPc(...call));

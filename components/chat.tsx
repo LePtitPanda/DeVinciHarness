@@ -11,10 +11,11 @@ import { SubmittedImages } from "./submitted-images";
 import { usePageSurfaceBoundary, SurfaceRegion } from "./plugin-surfaces";
 import { activateSessionControl } from "./plugin-session-controls";
 import { notifySettingsSaved } from "@/components/settings-signal";
+import { prettyModel } from "@/components/usage-format";
 import { findSurfaceBoundary } from "./plugin-surface-targets";
 import { scheduleOpeningSubmission } from "./plugin-submission-opening";
 import { activeProblemOccurrenceOf, buildAnswer, toClientQuestion, type PluginSubmission, type PluginSubmissionContent, type PluginSubmissionTarget, type QuestionData } from "@/src/core";
-import { validatePluginBuiltinSubmissionAnswer } from "@/src/core";
+import { CLAUDE_CODE_PROVIDER, isPcClaudeError, validatePluginBuiltinSubmissionAnswer } from "@/src/core";
 import { visibleQueuedSteers } from "@/components/session-core";
 import { SetupDialog } from "@/components/setup-dialog";
 import { Hint } from "@/components/ui/hint";
@@ -224,6 +225,16 @@ export function retryFailedResponse(
 }
 
 /** Provider failures worth one more try without asking (dropped streams, rate limits, overload, timeouts). */
+async function saveSessionModel(chatId: string, next: { provider: string; id: string }): Promise<void> {
+	const url = `/api/chats/${encodeURIComponent(chatId)}`;
+	const record = await fetch(url).then(response => response.ok ? response.json() as Promise<{ settings?: { thinkingLevel?: string } }> : undefined);
+	if (!record) throw new Error("Could not read the session's model settings.");
+	const response = await fetch(`${url}/settings`, { method: "PUT", headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ model: { provider: next.provider, id: next.id }, ...(record.settings?.thinkingLevel ? { thinkingLevel: record.settings.thinkingLevel } : {}) }) });
+	if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error ?? "Could not change the model.");
+	notifySettingsSaved("models"); // The page's own model control reads the session record again.
+}
+
 export const TRANSIENT_PROVIDER_ERROR = /finish_reason|stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|timed? ?out|(429|500|502|503|504)|rate.?limit|too many requests|overloaded|temporarily unavailable|fetch failed|network/i;
 
 /** useLayoutEffect that is silent during SSR (client components still render on the server in Next). */
@@ -1162,6 +1173,15 @@ export function Chat({
 	// recovers from it. Later compaction requires new input instead.
 	const retryable = !pluginOwnsDock && (status === "ready" || status === "error") && !busy && !compacting && endsInFailedTurn(nativeMessages);
 	const retryFailedTurn = () => retryFailedResponse(send, draftRef);
+	// Tablet: Claude runs on the PC. When the PC is away, the lesson can go on with the model set up here.
+	const pcAway = !!error && isPcClaudeError(error.message);
+	const otherModel = pcAway ? [catalog?.slots.strong?.model, catalog?.slots.cheap?.model].find(item => item && item.provider !== CLAUDE_CODE_PROVIDER && catalog?.providers.some(entry => entry.id === item.provider && entry.keyPresent)) : undefined;
+	const [switchError, setSwitchError] = useState("");
+	const continueWith = async (next: { provider: string; id: string }) => {
+		setSwitchError("");
+		try { await saveSessionModel(chatId, next); } catch (reason) { setSwitchError((reason as Error).message); return; }
+		retryFailedTurn();
+	};
 	// Fork: free endpoints (NVIDIA) often drop streams, rate-limit or time out. Retry those on their
 	// own, twice in a row at most (the failures pile up at the tail), then leave it to the Retry button.
 	const autoRetry = retryable && !!error && TRANSIENT_PROVIDER_ERROR.test(error.message) && retryDrops(nativeMessages).size <= 2;
@@ -1688,13 +1708,7 @@ export function Chat({
 			},
 			setModel: async (next: { provider: string; id: string }) => {
 				live();
-				const url = `/api/chats/${encodeURIComponent(chatId)}`;
-				const record = await fetch(url).then(response => response.ok ? response.json() as Promise<{ settings?: { thinkingLevel?: string } }> : undefined);
-				if (!record) throw new Error("Could not read the session's model settings.");
-				const response = await fetch(`${url}/settings`, { method: "PUT", headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ model: { provider: next.provider, id: next.id }, ...(record.settings?.thinkingLevel ? { thinkingLevel: record.settings.thinkingLevel } : {}) }) });
-				if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error ?? "Could not change the model.");
-				notifySettingsSaved("models"); // The page's own model control reads the session record again.
+				await saveSessionModel(chatId, next);
 			},
 			submit: async (submission: Extract<PluginSubmission, { type: "text" | "thinking" | "answer" }>) => live().submitFromPlugin(submission),
 		}));
@@ -2135,11 +2149,14 @@ export function Chat({
 							{openingError && <p role="alert" className="text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 							{error && (
 								<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
-									<span>Something went wrong: {error.message}</span>
+									<span>{pcAway ? switchError || error.message : `Something went wrong: ${error.message}`}</span>
 									{retryable && (
-										<Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>
-											Retry
-										</Button>
+										<span className="flex shrink-0 flex-wrap justify-end gap-2">
+											<Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>
+												{pcAway ? "Try again" : "Retry"}
+											</Button>
+											{otherModel && <Button variant="outline" size="xs" data-testid="use-other-model" onClick={() => void continueWith(otherModel)}>Use {prettyModel(otherModel.id)} for this lesson</Button>}
+										</span>
 									)}
 								</div>
 							)}

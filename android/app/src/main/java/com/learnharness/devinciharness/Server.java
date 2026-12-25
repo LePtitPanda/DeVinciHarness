@@ -180,6 +180,7 @@ final class Server {
 		env.put("LH_DESKTOP_SERVER", "1");
 		env.put("LH_DESKTOP_API_SECRET", secret);
 		env.put("LH_ANDROID", "1");
+		env.put("LH_DEVICE_NAME", android.os.Build.MODEL);
 		return builder;
 	}
 

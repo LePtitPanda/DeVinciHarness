@@ -2,6 +2,7 @@
 const { randomUUID, createHash } = require('node:crypto');
 const path = require('node:path');
 const { openStore } = require('./store.cjs');
+const { syncItems, applySyncItems } = require('./sync.cjs');
 const scheduler = require('./scheduler.cjs');
 const { statistics } = require('./statistics.cjs');
 const fileGeneration = require('./file-generation.cjs');
@@ -245,6 +246,13 @@ function activate(ctx) {
   }
   function register(name, handler) { ctx.handle(name, (input = {}) => { alive(); if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Invalid operation input.'); return handler(input); }); }
   register('get-state', view);
+  // The tablet and the PC sync through these (src/server/sync): the cards live in this process, never behind its back.
+  register('sync-list', () => { const s = store.get(); return { items: syncItems(s, id => store.readSource(id)), busy: !!activeBatch(s), at: store.changedAt() }; });
+  register('sync-write', ({ changes }) => {
+    if (activeBatch(store.get())) fail('A generation batch is active.');
+    for (const { name, value } of changes) if (value && name.startsWith('source/')) store.writeSource(name.slice(7), value.markdown);
+    change(s => applySyncItems(s, changes)); finishSourceCleanup(); return null;
+  });
   register('get-catalog', () => ctx.inference.catalog());
   register('save-settings', patch => { change(s => { s.settings = validateSettings(patch, s.settings); }); return view(); });
   register('create-deck', ({ name }) => { change(s => s.decks.push({ id: randomUUID(), name: requiredText(name, 'Deck name').trim(), newLimit: 20, propositionIds: [] })); return view(); });

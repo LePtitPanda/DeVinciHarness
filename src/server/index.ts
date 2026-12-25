@@ -68,3 +68,6 @@ export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
 export * from "./android-app.ts";
 export * from "./android-shell.ts";
+export { linkHost } from "./link-host.ts";
+export { answerQuestion, syncNow, syncState } from "./sync/service.ts";
+export { forgetPc, linkTabletState, pairWithPc } from "./link-tablet.ts";
