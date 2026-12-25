@@ -170,6 +170,8 @@ final class Server {
 		// Android keeps its certificate authorities here, one file each.
 		env.put("NODE_USE_SYSTEM_CA", "1");
 		env.put("SSL_CERT_DIR", "/apex/com.android.conscrypt/cacerts");
+		// Termux builds Node to look authorities up by file name, and Android names those files differently: load them all instead.
+		env.put("NODE_OPTIONS", "--use-bundled-ca");
 		env.put("NODE_COMPILE_CACHE", new File(context.getCacheDir(), "node-compile").getPath());
 		env.put("PORT", String.valueOf(port));
 		env.put("HOSTNAME", "127.0.0.1");

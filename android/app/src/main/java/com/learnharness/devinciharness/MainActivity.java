@@ -15,6 +15,7 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
@@ -82,6 +83,29 @@ public class MainActivity extends Activity implements Server.Listener {
 		server.start(this);
 	}
 
+	/** WebView keeps a pen with its button held for selecting text; pages only hear about it as the pen's eraser end. */
+	private static MotionEvent asEraser(MotionEvent event) {
+		int count = event.getPointerCount(), history = event.getHistorySize();
+		MotionEvent.PointerProperties[] pointers = new MotionEvent.PointerProperties[count];
+		for (int i = 0; i < count; i++) {
+			event.getPointerProperties(i, pointers[i] = new MotionEvent.PointerProperties());
+			if (pointers[i].toolType == MotionEvent.TOOL_TYPE_STYLUS) pointers[i].toolType = MotionEvent.TOOL_TYPE_ERASER;
+		}
+		MotionEvent eraser = null;
+		for (int at = 0; at <= history; at++) {
+			MotionEvent.PointerCoords[] spots = new MotionEvent.PointerCoords[count];
+			for (int i = 0; i < count; i++) {
+				spots[i] = new MotionEvent.PointerCoords();
+				if (at < history) event.getHistoricalPointerCoords(i, at, spots[i]); else event.getPointerCoords(i, spots[i]);
+			}
+			long time = at < history ? event.getHistoricalEventTime(at) : event.getEventTime();
+			if (eraser == null) eraser = MotionEvent.obtain(event.getDownTime(), time, event.getAction(), count, pointers, spots, event.getMetaState(), 0,
+				event.getXPrecision(), event.getYPrecision(), event.getDeviceId(), event.getEdgeFlags(), event.getSource(), event.getFlags());
+			else eraser.addBatch(time, spots, event.getMetaState());
+		}
+		return eraser;
+	}
+
 	private boolean ours(Uri address) { return address != null && (address + "/").startsWith(server.url() + "/"); }
 
 	@Override protected void onDestroy() {
@@ -108,12 +132,22 @@ public class MainActivity extends Activity implements Server.Listener {
 	@Override public void onReady() {
 		if (web != null) return;
 		String origin = server.url();
-		web = new WebView(this);
+		web = new WebView(this) {
+			private boolean erasing;
+			@Override public boolean onTouchEvent(MotionEvent event) {
+				if (event.getActionMasked() == MotionEvent.ACTION_DOWN) erasing = event.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS && event.isButtonPressed(MotionEvent.BUTTON_STYLUS_PRIMARY);
+				if (!erasing) return super.onTouchEvent(event);
+				MotionEvent eraser = asEraser(event);
+				try { return super.onTouchEvent(eraser); } finally { eraser.recycle(); }
+			}
+		};
 		WebSettings settings = web.getSettings();
 		settings.setJavaScriptEnabled(true);
 		settings.setDomStorageEnabled(true);
 		settings.setAllowFileAccess(false);
 		settings.setAllowContentAccess(false);
+		// The whole interface at 75%: at the size Android suggests, too little fits on the screen.
+		web.setInitialScale((int) (75 * getResources().getDisplayMetrics().density));
 		web.setWebViewClient(new WebViewClient() {
 			@Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
 				Uri target = request.getUrl();
