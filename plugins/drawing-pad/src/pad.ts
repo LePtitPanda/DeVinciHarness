@@ -1,8 +1,8 @@
 import type { PluginFrontendContext, PluginSessionControl } from "learnharness-plugin-api";
 import { button, element, escape, message } from "./dom.ts";
 import { ICONS } from "./icons.ts";
-import { axes, cleanShape, cut, distance, ellipse, mostlyInside, pageBox, PAPERS, strokeBox, unionBox, type Color, type Paper, type Point, type Spot, type Stroke } from "./model.ts";
-import { colorVar, context, paintAnswer, paintPaper, paintStroke, paintStrokes, readPalette, trace, type Palette } from "./paint.ts";
+import { axes, cleanShape, cut, distance, ellipse, mostlyInside, pageBox, PAPERS, strokeBox, unionBox, type Color, type Page, type Paper, type Point, type Spot, type Sticker, type Stroke } from "./model.ts";
+import { colorVar, context, paintAnswer, paintPaper, paintStroke, paintStrokes, readPalette, strokesAdded, trace, type Palette } from "./paint.ts";
 import { openSend } from "./send-sheet.ts";
 import type { Book, ToolStore } from "./store.ts";
 
@@ -53,6 +53,7 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
     <div class="dp-stage">
       <canvas class="dp-base" aria-hidden="true"></canvas>
       <canvas class="dp-live" tabindex="-1" data-plugin-initial-focus aria-label="Drawing page"></canvas>
+      <div class="dp-sticker" hidden><div class="dp-sticker-bar" data-drag="move" title="Drag to move the question"><span>Question</span>${button("sticker", "Remove the question from this page", ICONS.close)}</div><div class="dp-sticker-body"></div><i data-drag="size" title="Drag to resize"></i></div>
       <section class="dp-full" hidden></section>
       <div class="dp-float dp-hint" hidden></div>
       <div class="dp-float dp-nav">${button("previous", "Previous page", ICONS.left)}<b></b>${button("next", "Next page", ICONS.right)}${button("paper", "Paper style", ICONS.paper)}</div>
@@ -69,12 +70,13 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
   container.append(root);
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const act = (name: string) => root.querySelector<HTMLButtonElement>(`[data-act="${name}"]`);
-  const base = $<HTMLCanvasElement>(".dp-base"), live = $<HTMLCanvasElement>(".dp-live"), pop = $(".dp-pop"), full = $(".dp-full"), hint = $(".dp-hint"), selectionBar = $(".dp-selection");
+  const base = $<HTMLCanvasElement>(".dp-base"), live = $<HTMLCanvasElement>(".dp-live"), pop = $(".dp-pop"), full = $(".dp-full"), hint = $(".dp-hint"), sticker = $(".dp-sticker"), selectionBar = $(".dp-selection");
   const scope = new AbortController(), off = AbortSignal.any([signal, scope.signal]);
   // Never `desynchronized`: the tablet's WebView can stop showing such a canvas, so ink only appeared once the pen left.
   const g = context(base), over = context(live);
   let tool: Tool = "pen", pen = 0, open: Popover | null = null, selection: Set<Stroke> | null = null, ruler: Ruler | null = null, gesture: Gesture | null = null;
   let palette: Palette = readPalette(root), W = 0, H = 0, raf = 0, baseDirty = true, disposed = false, lastPen = 0, sheet: { dispose(): void } | undefined;
+  let drawn: { page: Page; palette: Palette; x: number; y: number; z: number } | undefined;
   const touches = new Map<number, { x: number; y: number }>();
   let pinch: { distance: number; x: number; y: number; view: { x: number; y: number; z: number } } | null = null;
 
@@ -93,15 +95,21 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
     if (!W || !H) return;
     const density = Math.min(devicePixelRatio || 1, 2), v = view(), page = book.sheet.page;
     for (const canvas of [base, live]) if (canvas.width !== Math.round(W * density) || canvas.height !== Math.round(H * density)) {
-      canvas.width = Math.round(W * density); canvas.height = Math.round(H * density); baseDirty = true;
+      canvas.width = Math.round(W * density); canvas.height = Math.round(H * density); baseDirty = true; drawn = undefined;
     }
     if (baseDirty) {
       baseDirty = false;
-      g.setTransform(density, 0, 0, density, 0, 0); g.fillStyle = palette.bg; g.fillRect(0, 0, W, H); paintPaper(g, page.paper, v, W, H, palette);
+      const old = drawn, seen = { x: -v.x / v.z, y: -v.y / v.z, w: W / v.z, h: H / v.z };
+      const added = old && old.palette === palette && old.x === v.x && old.y === v.y && old.z === v.z ? strokesAdded(old.page, page) : null;
+      drawn = { page, palette, ...v };
+      if (!added) {
+        g.setTransform(density, 0, 0, density, 0, 0); g.fillStyle = palette.bg; g.fillRect(0, 0, W, H); paintPaper(g, page.paper, v, W, H, palette);
+      }
       g.setTransform(density * v.z, 0, 0, density * v.z, density * v.x, density * v.y);
-      paintStrokes(g, page.strokes, palette, { x: -v.x / v.z, y: -v.y / v.z, w: W / v.z, h: H / v.z });
-      if (page.answer) paintAnswer(g, page.answer, v.z, palette);
+      paintStrokes(g, added ?? page.strokes, palette, seen);
+      if (page.answer && !added) paintAnswer(g, page.answer, v.z, palette);
     }
+    placeSticker();
     over.setTransform(1, 0, 0, 1, 0, 0); over.clearRect(0, 0, live.width, live.height);
     over.setTransform(density * v.z, 0, 0, density * v.z, density * v.x, density * v.y);
     if (gesture?.stroke) paintStroke(over, gesture.ahead?.length ? { ...gesture.stroke, points: [...gesture.stroke.points, ...gesture.ahead] } : gesture.stroke, palette);
@@ -121,6 +129,28 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
     if (ruler) paintRuler(ruler, v.z);
     placeSelectionBar(box);
   }
+  /* ── the question on the page ── */
+  let stickerFilled = false;
+  function placeSticker() {
+    const at = book.sheet.page.sticker, v = view();
+    sticker.hidden = !at;
+    if (!at) return;
+    if (!stickerFilled) { stickerFilled = true; fillSticker($(".dp-sticker-body")); }
+    sticker.style.width = `${at.w}px`; sticker.style.transform = `translate(${v.x + at.x * v.z}px, ${v.y + at.y * v.z}px) scale(${v.z})`;
+  }
+  let drag: { id: number; size: boolean; x: number; y: number; from: Sticker } | undefined;
+  sticker.addEventListener("pointerdown", event => {
+    const node = event.target instanceof Element && !event.target.closest("button") ? event.target.closest<HTMLElement>("[data-drag]") : null, from = book.sheet.page.sticker;
+    if (!node || !from) return;
+    event.preventDefault(); sticker.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, size: node.dataset.drag === "size", x: event.clientX, y: event.clientY, from };
+  }, { signal: off });
+  sticker.addEventListener("pointermove", event => {
+    if (drag?.id !== event.pointerId) return;
+    const z = view().z, dx = (event.clientX - drag.x) / z, dy = (event.clientY - drag.y) / z, { from } = drag;
+    book.setSticker(drag.size ? { ...from, w: Math.max(160, Math.min(1600, from.w + dx)) } : { ...from, x: from.x + dx, y: from.y + dy });
+  }, { signal: off });
+  for (const type of ["pointerup", "pointercancel"] as const) sticker.addEventListener(type, () => { drag = undefined; }, { signal: off });
   function paintRuler(r: Ruler, z: number) {
     over.save(); over.translate(r.x, r.y); over.rotate(r.a); over.fillStyle = palette.card; over.globalAlpha = .6;
     over.fillRect(-RULER_LENGTH / 2, -RULER_WIDTH / 2, RULER_LENGTH, RULER_WIDTH); over.globalAlpha = 1;
@@ -166,7 +196,7 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
     act("previous")!.disabled = book.at === 0;
     const next = act("next")!, last = book.at === book.sheets.length - 1;
     next.innerHTML = last ? ICONS.plus : ICONS.right; next.title = last ? "Add a page" : "Next page"; next.setAttribute("aria-label", next.title);
-    hint.hidden = !(tool === "answer" || (tool === "lasso" && !selection) || !current.page.strokes.length) || !!gesture;
+    hint.hidden = !(tool === "answer" || (tool === "lasso" && !selection) || (!current.page.strokes.length && !current.page.sticker)) || !!gesture;
     hint.textContent = tool === "answer" ? "Draw a loop around your final answer. Everything outside it is sent as your thinking."
       : tool === "lasso" ? "Draw a loop around ink to move, resize, recolour or copy it."
       : "Write anywhere. Hold still at the end of a stroke to turn it into a clean line, circle or box.";
@@ -204,6 +234,7 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
     const scope = AbortSignal.any([off, questionScope.signal]), pick = book.doc.pick;
     full.replaceChildren(); full.append(element("div", "dp-label", escape(question.label + (question.mode === "multi-select" ? " · select all that apply" : ""))));
     if (!question.text) { full.append(element("p", "dp-dim", "A free page. It is sent as a normal message in this lesson.")); return; }
+    full.append(element("div", "dp-row dp-stick", `<button type="button" class="dp-text dp-outline" data-act="sticker">${ICONS.pin}${book.sheet.page.sticker ? "Remove from page" : "Put on page"}</button>`));
     markdown(full, question.text, scope, "dp-statement");
     markdown(full, question.context, scope, "dp-dim");
     const option = (name: string, on: boolean) => {
@@ -223,6 +254,15 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
         }
       }
     } else full.append(element("p", "dp-dim", escape(`From “${book.doc.session}”`)));
+  }
+  function fillSticker(body: HTMLElement) {
+    markdown(body, question.text, off, "dp-statement"); markdown(body, question.context, off, "dp-dim");
+    for (const item of question.options) markdown(body, item.label, off, "dp-sticker-option");
+  }
+  function toggleSticker() {
+    const v = view(), w = Math.min(460, W - 32) / v.z;
+    book.setSticker(book.sheet.page.sticker ? undefined : { x: (16 - v.x) / v.z, y: (76 - v.y) / v.z, w: Math.max(160, Math.min(1600, w)) });
+    shut(); refresh();
   }
   function setPick(name: string) {
     const pick = book.doc.pick, multi = question.mode === "multi-select";
@@ -267,6 +307,7 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
         if (!book.doc.revealed) { book.update({ revealed: true }); renderLine(); }
         show("question"); break;
       case "pick": setPick(value); break;
+      case "sticker": toggleSticker(); break;
       case "send": send(); break;
       case "pen": if (tool === "pen" && pen === Number(value)) show("pen"); else { pen = Number(value); choose("pen"); } break;
       case "hl": if (tool === "hl") show("hl"); else choose("hl"); break;
@@ -355,6 +396,8 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
     }
     if (event.pointerType === "touch") {
       if (gesture?.type === "pen" || event.timeStamp - lastPen < 400) return;
+      // The first finger down: any other was lifted without the pad hearing of it.
+      if (event.isPrimary) { touches.clear(); pinch = null; if (gesture) end(); }
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (touches.size > 2) return;
       if (touches.size === 2) {
@@ -363,6 +406,8 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
         pinch = { distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, view: { ...view() } }; return;
       }
     }
+    // One pen or mouse cannot come down twice: its last lift was missed, and waiting for it would block all writing.
+    if (gesture && gesture.type === event.pointerType && event.pointerType !== "touch") end();
     if (gesture) return;
     try { live.setPointerCapture(event.pointerId); } catch { /* The pointer already left. */ }
     const at = world(event), start = { id: event.pointerId, type: event.pointerType, at, last: at, sx: event.clientX, sy: event.clientY, started: false };
@@ -402,6 +447,8 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
         v.x += x - pinch.x; v.y += y - pinch.y; invalidate(); return;
       }
     }
+    // Hovering, so a lift was missed.
+    if (gesture && gesture.type === event.pointerType && event.pointerType !== "touch" && event.buttons === 0) { end(); return; }
     const current = gesture;
     if (!current || current.id !== event.pointerId) return;
     if (current.kind === "pan") { const v = view(); v.x = current.view!.x + event.clientX - current.sx; v.y = current.view!.y + event.clientY - current.sy; invalidate(); return; }
@@ -440,6 +487,12 @@ export function mountPad(container: HTMLElement, ctx: PluginFrontendContext, opt
     const current = gesture;
     if (!current || current.id !== event.pointerId) return;
     if (event.type === "pointercancel" && event.pointerType === "touch") { cancelGesture(); return; }
+    end();
+  }
+  /** Keep what the current gesture made. */
+  function end() {
+    const current = gesture;
+    if (!current) return;
     clearTimeout(current.hold); gesture = null;
     const page = book.sheet.page;
     if (current.kind === "ink") book.edit({ strokes: [...page.strokes, { ...current.stroke!, points: [...current.points!] }] });

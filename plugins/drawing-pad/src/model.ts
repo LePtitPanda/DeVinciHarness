@@ -7,7 +7,9 @@ export const PAPERS = ["blank", "lined", "grid", "dots"] as const;
 export type Paper = (typeof PAPERS)[number];
 export interface Stroke { readonly tool: "pen" | "hl"; readonly color: Color; readonly width: number; readonly points: readonly Point[] }
 /** One sheet. `answer` is the loop the learner drew around their final answer. */
-export interface Page { readonly id: string; readonly paper: Paper; readonly strokes: readonly Stroke[]; readonly answer: readonly Spot[] | null }
+/** Where the question sits on a page, for the learner only: it is never part of what is sent. */
+export interface Sticker { readonly x: number; readonly y: number; readonly w: number }
+export interface Page { readonly id: string; readonly paper: Paper; readonly strokes: readonly Stroke[]; readonly answer: readonly Spot[] | null; readonly sticker?: Sticker }
 export interface Occurrence { readonly messageId: string; readonly contentIndex: number; readonly toolCallId: string; readonly toolName: string }
 export type InputType = "text" | "answer" | "thinking" | "plugin-question-answer" | "plugin-problem-submission";
 export interface Question {
@@ -65,6 +67,7 @@ const round = (value: number, by: number) => Math.round(value * by) / by;
 
 export function encodePage(page: Page) {
   return { id: page.id, paper: page.paper, answer: page.answer && page.answer.flatMap(([x, y]) => [round(x, 10), round(y, 10)]),
+    ...(page.sticker ? { sticker: [page.sticker.x, page.sticker.y, page.sticker.w].map(n => round(n, 10)) } : {}),
     strokes: page.strokes.map(s => ({ t: s.tool, c: s.color, w: s.width, p: s.points.flatMap(([x, y, z]) => [round(x, 10), round(y, 10), round(z, 100)]) })) };
 }
 function groups(value: unknown, size: number, what: string): number[][] {
@@ -74,8 +77,9 @@ function groups(value: unknown, size: number, what: string): number[][] {
   return result;
 }
 export function parsePage(value: unknown): Page {
-  const input = record(value, "page");
-  return { id: id(input.id), paper: one(input.paper, PAPERS, "paper"),
+  const input = record(value, "page"), sticker = input.sticker === undefined ? undefined : groups(input.sticker, 3, "sticker")[0]!;
+  if (sticker && (sticker[2]! < 40 || sticker[2]! > 10000)) fail("sticker");
+  return { ...(sticker ? { sticker: { x: sticker[0]!, y: sticker[1]!, w: sticker[2]! } } : {}), id: id(input.id), paper: one(input.paper, PAPERS, "paper"),
     answer: input.answer === null ? null : groups(input.answer, 2, "answer") as unknown as Spot[],
     strokes: list(input.strokes, "strokes").map(value => {
       const stroke = record(value, "stroke"), width = finite(stroke.w, "width");

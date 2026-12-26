@@ -81,6 +81,7 @@ import { capturePluginQuestionDismissal, confirmPluginQuestionDismissal, type Pl
 import { pendingPluginQuestionOf, pluginQuestionCallsOf } from "@/src/core";
 import { pluginQuestionOccurrenceKey, type PluginQuestionSnapshot } from "@/src/core";
 import type { PluginQuestionDraft } from "./session-core";
+import { LazyBlock, LazyRootContext } from "@/components/lazy-block";
 import { SessionFind } from "@/components/session-find";
 import { SessionMessageNavigation } from "@/components/session-navigation";
 import { SelectionToolbar } from "@/components/selection-toolbar";
@@ -227,7 +228,7 @@ export function retryFailedResponse(
 /** Provider failures worth one more try without asking (dropped streams, rate limits, overload, timeouts). */
 async function saveSessionModel(chatId: string, next: { provider: string; id: string }): Promise<void> {
 	const url = `/api/chats/${encodeURIComponent(chatId)}`;
-	const record = await fetch(url).then(response => response.ok ? response.json() as Promise<{ settings?: { thinkingLevel?: string } }> : undefined);
+	const record = await fetch(`${url}?summary`).then(response => response.ok ? response.json() as Promise<{ settings?: { thinkingLevel?: string } }> : undefined);
 	if (!record) throw new Error("Could not read the session's model settings.");
 	const response = await fetch(`${url}/settings`, { method: "PUT", headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ model: { provider: next.provider, id: next.id }, ...(record.settings?.thinkingLevel ? { thinkingLevel: record.settings.thinkingLevel } : {}) }) });
@@ -1034,6 +1035,9 @@ export function Chat({
 	// composer, then its comment popover. The transcript's scroll element
 	// arrives late (StickToBottom attaches it), so it is reported up.
 	const [transcriptElement, setTranscriptElement] = useState<HTMLElement | null>(null);
+	// The end of the lesson is on the page from the first render; LazyBlock brings in the rest near the screen.
+	const latestBlocks = useMemo(() => new Set(messages.flatMap((m, mi) => m.parts.flatMap((part, pi) =>
+		part.type === "text" || (part.state === "output-available" && part.type.startsWith("tool-")) ? [`${mi}:${pi}`] : [])).slice(-6)), [messages]);
 	const [citationEdit, setCitationEdit] = useState<CitationEditTarget | null>(null);
 	const lastCiteInputRef = useRef<HTMLElement | null>(null);
 	const citeInput = useCallback(() => {
@@ -1189,7 +1193,6 @@ export function Chat({
 		if (!autoRetry) return;
 		const timer = setTimeout(() => retryFailedResponse(send, draftRef), 4000);
 		return () => clearTimeout(timer);
-		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [autoRetry, nativeMessages.length]);
 	const sendAllowed = !pluginOwnsDock && reconciliation === "ready" && !pending && !activeProblem && !compacting && !submissionRunner.occupied;
 	const pendingTextTarget = textTarget();
@@ -1877,6 +1880,7 @@ export function Chat({
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
 				<div ref={sessionFindScopeRef} className="relative flex min-h-0 flex-1">
+				<LazyRootContext value={transcriptElement}>
 				<Conversation className="h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
@@ -2051,9 +2055,10 @@ export function Chat({
 														const sourceId = textPartMessageId(part.id);
 														const anchor = sourceId && sourceTextParts.get(sourceId) === part.id ? messageAnchorId(sourceId) : undefined;
 														return (
-															<div key={part.id || pi} id={anchor} data-source-message-id={sourceId ?? undefined} className="lh-source-passage">
+															<LazyBlock key={part.id || pi} id={anchor} data-source-message-id={sourceId ?? undefined} className="lh-source-passage"
+																initial={latestBlocks.has(`${mi}:${pi}`)} estimate={part.text?.length ?? 0}>
 																<MessageResponse>{part.text}</MessageResponse>
-															</div>
+															</LazyBlock>
 														);
 													}
 													case "reasoning":
@@ -2094,7 +2099,9 @@ export function Chat({
 														// transcript; answered ones render as graded records.
 														if (part.state === "output-available") {
 															return (
-																<AnsweredCard key={pi} answer={part.output as QuestionAnswerData} input={part.input} />
+																<LazyBlock key={pi} className="flex flex-col gap-2" initial={latestBlocks.has(`${mi}:${pi}`)} estimate={800}>
+																	<AnsweredCard answer={part.output as QuestionAnswerData} input={part.input} />
+																</LazyBlock>
 															);
 														}
 														return null;
@@ -2292,6 +2299,7 @@ export function Chat({
 					}}
 				/>
 				</Conversation>
+				</LazyRootContext>
 				{sideThread.state?.mode === "panel" && (
 					<SideThreadPanel>
 						<SideThreadBody

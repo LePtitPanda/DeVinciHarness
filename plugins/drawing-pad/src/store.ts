@@ -1,5 +1,5 @@
 import type { PluginFrontendContext } from "learnharness-plugin-api";
-import { DEFAULT_TOOLS, encodePage, newId, NO_PICK, parseDoc, parsePage, parseTools, type Doc, type Page, type Paper, type Pick, type Question, type Tools } from "./model.ts";
+import { DEFAULT_TOOLS, encodePage, newId, NO_PICK, parseDoc, parsePage, parseTools, type Doc, type Page, type Paper, type Pick, type Question, type Sticker, type Tools } from "./model.ts";
 
 interface Step { strokes: Page["strokes"]; answer: Page["answer"] }
 export interface Sheet { page: Page; undo: Step[]; redo: Step[]; view?: { x: number; y: number; z: number } }
@@ -46,6 +46,8 @@ export class Book {
     this.apply(step, sheet);
   }
   setPaper(paper: Paper): void { this.sheet.page = { ...this.sheet.page, paper }; this.dirty.add(this.sheet.page.id); this.later(); }
+  /** Not an undoable step, and not an edit of what was sent: only the learner sees it. */
+  setSticker(sticker: Sticker | undefined): void { this.sheet.page = { ...this.sheet.page, sticker }; this.dirty.add(this.sheet.page.id); this.later(); }
   addPage(): void {
     this.sheets.push({ page: { id: newId(), paper: this.sheet.page.paper, strokes: [], answer: null }, undo: [], redo: [] });
     this.at = this.sheets.length - 1; this.dirty.add(this.sheet.page.id); this.later();
@@ -60,7 +62,7 @@ export class Book {
   /** Nothing is stored until there is something worth finding again. */
   get worthSaving(): boolean {
     const { pick, sent } = this.doc;
-    return sent !== "no" || pick.values.length > 0 || pick.dontKnow || !!pick.other || this.sheets.some(sheet => sheet.page.strokes.length > 0 || sheet.undo.length > 0);
+    return sent !== "no" || pick.values.length > 0 || pick.dontKnow || !!pick.other || this.sheets.some(sheet => sheet.page.strokes.length > 0 || sheet.undo.length > 0 || !!sheet.page.sticker);
   }
   private later(): void {
     this.notify(); clearTimeout(this.timer);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { strokesAdded } from "../src/paint.ts";
 import { cleanShape, cut, DEFAULT_TOOLS, distance, ellipse, encodePage, EXPORT_LIMIT, exportTiles, mostlyInside, newId, parsePage, parseTools, splitAnswer, type Page, type Point, type Stroke } from "../src/model.ts";
 const stroke = (...points: Point[]): Stroke => ({ tool: "pen", color: "ink", width: 3, points });
 const page = (strokes: Stroke[], answer: Page["answer"] = null): Page => ({ id: newId(), paper: "grid", strokes, answer });
@@ -58,4 +59,16 @@ it("long pages are split, covering everything within the size limit", () => {
   const box = { x: -10, y: 30, w: 900, h: 5000 }, tiles = exportTiles(box);
   assert.ok(tiles.length > 1); assert.ok(tiles[0]!.y <= box.y); assert.ok(tiles.at(-1)!.y + tiles.at(-1)!.h >= box.y + box.h);
   tiles.forEach((tile, i) => { assert.ok(tile.h * tile.scale <= EXPORT_LIMIT + 1 && tile.w * tile.scale <= EXPORT_LIMIT + 1); if (i) assert.ok(tile.y < tiles[i - 1]!.y + tiles[i - 1]!.h); });
+});
+it("the question's place on a page is stored, and pages without it read and write as before", () => {
+  const plain = page([stroke([1, 2, .3])]); assert.ok(!("sticker" in encodePage(plain))); assert.ok(!("sticker" in parsePage(encodePage(plain))));
+  assert.deepEqual(parsePage(encodePage({ ...plain, sticker: { x: -4, y: 7.24, w: 320 } })).sticker, { x: -4, y: 7.2, w: 320 });
+  assert.throws(() => parsePage({ ...encodePage(plain), sticker: [1, 2, 0] }));
+});
+it("only new pen strokes are painted over the page; anything else paints it again", () => {
+  const first = stroke([1, 1, .5]), next = stroke([2, 2, .5]), old = page([first]);
+  assert.deepEqual(strokesAdded(old, { ...old, strokes: [first, next] }), [next]); assert.deepEqual(strokesAdded(old, old), []);
+  assert.equal(strokesAdded(old, { ...old, strokes: [next] }), null); assert.equal(strokesAdded(old, { ...old, strokes: [] }), null);
+  assert.equal(strokesAdded(old, { ...old, strokes: [first, { ...next, tool: "hl" }] }), null); assert.equal(strokesAdded(old, { ...old, paper: "dots" }), null);
+  const looped = page([first], ellipse(0, 0, 9, 9)); assert.equal(strokesAdded(looped, { ...looped, strokes: [first, next] }), null);
 });

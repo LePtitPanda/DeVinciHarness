@@ -21,6 +21,8 @@ test("chat GET supplies derived Pi costs without persisting dollars or changing 
 	}
 	const file = path.join(scratch, "chats", `${record.id}.json`);
 	const before = fs.readFileSync(file, "utf8");
+	const summary = await (await GET(new Request(`http://localhost/api/chats/${record.id}?summary`), { params: Promise.resolve({ id: record.id }) })).json();
+	assert.ok(!("messages" in summary) && "coverage" in summary && "pricing" in summary);
 	const response = await GET(new Request(`http://localhost/api/chats/${record.id}`), { params: Promise.resolve({ id: record.id }) });
 	assert.equal(response.status, 200);
 	const body = await response.json();

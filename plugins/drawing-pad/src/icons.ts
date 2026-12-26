@@ -14,5 +14,6 @@ export const ICONS = {
   left: icon('<path d="m15 6-6 6 6 6"/>'), right: icon('<path d="m9 6 6 6-6 6"/>'), plus: icon('<path d="M12 5v14M5 12h14"/>'),
   paper: icon('<path d="M4 4h16v16H4zM4 9.300h16M4 14.600h16M9.300 4v16M14.600 4v16"/>'),
   remove: icon('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'), copy: icon('<path d="M9 9h11v11H9z"/><path d="M5 15H4V4h11v1"/>'),
+  pin: icon('<path d="M9 3h6l-1 6 4 4H6l4-4zM12 13v8"/>'),
   ruler: icon('<path d="M3 15 15 3l6 6L9 21zM7 11l2 2M10 8l3 3M13 5l2 2"/>'), axes: icon('<path d="M5 3v16h16M2 6l3-3 3 3M18 16l3 3-3 3"/>'),
 } as const;

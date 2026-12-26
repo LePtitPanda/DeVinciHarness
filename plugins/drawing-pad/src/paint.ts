@@ -37,6 +37,13 @@ export function paintStroke(g: CanvasRenderingContext2D, stroke: Stroke, palette
     g.quadraticCurveTo(a[0], a[1], last ? b[0] : (a[0] + b[0]) / 2, last ? b[1] : (a[1] + b[1]) / 2); g.stroke();
   }
 }
+/** The strokes to paint over what is already there, or null when the page must be painted again. */
+export function strokesAdded(old: Page, page: Page): readonly Stroke[] | null {
+  if (old.paper !== page.paper || old.answer !== page.answer || page.strokes.length < old.strokes.length || old.strokes.some((s, i) => s !== page.strokes[i])) return null;
+  const added = page.strokes.slice(old.strokes.length);
+  // Highlighter goes under ink, and ink under the answer loop.
+  return added.length && (page.answer || added.some(s => s.tool === "hl")) ? null : added;
+}
 /** Highlighter always lies under the ink. `view` skips strokes outside it. */
 export function paintStrokes(g: CanvasRenderingContext2D, strokes: readonly Stroke[], palette: Palette, view?: Box): void {
   for (const tool of ["hl", "pen"] as const) for (const stroke of strokes) {

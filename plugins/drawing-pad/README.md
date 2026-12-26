@@ -20,6 +20,8 @@ so a Community fork needs its own ID and folder.
   page, and a palm landing with the pen leaves no mark. The hand button switches this.
   Holding the button on the side of a pen erases.
   Two fingers, or Ctrl and the wheel, zoom. Right or middle drag moves the page.
+- **Put on page**, in the question's bar, keeps the question on the page while you write. Drag its
+  bar to move it and its corner to resize it. It is for you only: the AI never receives it.
 - Any number of pages per question, each blank, lined, grid or dotted.
 - Pages save by themselves. Editing one after sending marks it "Sent, then edited".
 
@@ -55,7 +57,7 @@ recent lesson text, but no tool data, so no answer keys. Unreadable parts are ma
 
 `pages/<document>/doc.json` holds the question as shown, the lesson, the chosen option and
 the sent state; each sheet is one JSON file beside it. `tools.json` holds the pens. Nothing
-is stored until a page has ink or a choice. Pages outlive their lesson: they stay readable
+is stored until a page has ink, a choice or the question on it. Pages outlive their lesson: they stay readable
 and editable but cannot be sent.
 
 ## Development

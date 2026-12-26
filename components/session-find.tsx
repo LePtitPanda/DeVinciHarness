@@ -6,6 +6,7 @@ import { kbdEventForAction, stepSessionMatch } from "@/src/core";
 import {
 	sameSessionRange, sessionFindRanges, sessionRangeIdentity, type SessionRangeIdentity,
 } from "@/components/session-find-dom";
+import { holdText } from "@/components/lazy-block";
 import { scrollSessionTarget, type SessionScrollContext } from "@/components/session-navigation";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { hasLegacyInteractionForeground, isInteractionScopeEligible } from "./plugin-input-focus";
@@ -108,6 +109,7 @@ export function SessionFind({ scopeRef, scrollContextRef }: {
 	useEffect(() => {
 		if (!open || !scopeRef.current) return;
 		const scope = scopeRef.current;
+		const release = holdText(scope);
 		let frame: number | null = null;
 		const refresh = (selectFirst: boolean) => {
 			const ranges = sessionFindRanges(scope, query);
@@ -135,6 +137,7 @@ export function SessionFind({ scopeRef, scrollContextRef }: {
 		window.addEventListener("resize", schedule);
 		return () => {
 			observer.disconnect();
+			release();
 			window.removeEventListener("resize", schedule);
 			if (frame !== null) window.cancelAnimationFrame(frame);
 			clearSessionFindHighlights();

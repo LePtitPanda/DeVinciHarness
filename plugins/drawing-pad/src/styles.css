@@ -30,6 +30,12 @@
 .dp-stage { position: relative; overflow: hidden; }
 .dp-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .dp-live { touch-action: none; cursor: crosshair; outline: none !important; }
+/* Over the ink but see-through, and the pen writes straight through all of it except its bar and corner. */
+.dp-sticker { position: absolute; left: 0; top: 0; z-index: 2; transform-origin: 0 0; box-sizing: border-box; border: 1px dashed var(--muted-foreground); border-radius: 12px; pointer-events: none; }
+.dp-sticker-bar { display: flex; align-items: center; justify-content: space-between; padding-left: 14px; font-size: 13px; color: var(--muted-foreground); border-bottom: 1px dashed var(--border); cursor: move; }
+.dp-sticker-body { padding: 8px 14px 14px; overflow: hidden; } .dp-sticker-option { margin-top: 6px; padding-left: 12px; border-left: 2px solid var(--border); }
+.dp-sticker [data-drag] { pointer-events: auto; touch-action: none; } .dp-sticker i { position: absolute; right: 0; bottom: 0; width: 34px; height: 34px; cursor: nwse-resize; border: solid var(--muted-foreground); border-width: 0 3px 3px 0; border-radius: 0 0 12px; }
+.dp-stick { float: right; margin: 0 0 8px 12px; }
 .dp-float { position: absolute; background: var(--card); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 8px 24px #0004; z-index: 3; }
 .dp-tools { left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; padding: 5px; gap: 2px; width: max-content; max-width: calc(100% - 20px); }
 .dp-tools button { width: 46px; height: 46px; border-radius: 10px; }

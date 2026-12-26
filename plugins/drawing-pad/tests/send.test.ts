@@ -53,3 +53,7 @@ it("Pages search covers questions and lessons; edited pages count as not sent", 
   const item = { doc: doc({ sent: "edited", session: "Algebra" }), lesson: true };
   assert.ok(matches(item, "alg", "unsent")); assert.ok(!matches(item, "", "sent")); assert.ok(!matches(item, "zzz", "all")); assert.equal(when(0, 59 * 60000), "59 min ago");
 });
+it("the question placed on a page is never sent, and does not make an empty page sendable", () => {
+  const sticker = { x: 0, y: 0, w: 300 }; assert.deepEqual(partsFor(doc(), [{ ...page(), strokes: [], sticker }], "answer"), []);
+  const plain = page(); assert.deepEqual(partsFor(doc(), [{ ...plain, sticker }], "answer").map(part => part.pages.map(item => item.strokes)), partsFor(doc(), [plain], "answer").map(part => part.pages.map(item => item.strokes)));
+});

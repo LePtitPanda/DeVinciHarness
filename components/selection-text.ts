@@ -1,3 +1,4 @@
+import { loadText } from "./lazy-block";
 import { createTextSelector, findCitationText, type TextSelector } from "@/src/core";
 
 /**
@@ -40,7 +41,9 @@ function besideBlock(node: Node): boolean {
 }
 
 export function sourceElements(viewport: ParentNode, messageId: string): Element[] {
-	return Array.from(viewport.querySelectorAll(`[${SOURCE_ATTRIBUTE}]`)).filter((element) => element.getAttribute(SOURCE_ATTRIBUTE) === messageId);
+	const sources = Array.from(viewport.querySelectorAll(`[${SOURCE_ATTRIBUTE}]`)).filter((element) => element.getAttribute(SOURCE_ATTRIBUTE) === messageId);
+	sources.forEach(loadText); // A far block of a long lesson has no text until asked.
+	return sources;
 }
 
 export function readSourceText(sources: readonly Element[]): { text: string; chunks: TextChunk[] } {
